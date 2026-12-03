@@ -31,6 +31,7 @@ ph query <connection> <sql> [--limit N] [--table]
 ph tables <connection> [--schema S] [--limit N] [--table]
 ph describe <connection> [schema.]table [--schema S] [--table]
 ph explain <connection> <sql> [--table]
+ph decrypt <connection>
 
 ph redis <connection> <COMMAND> [args...]
 ph es <connection> indices
@@ -48,6 +49,8 @@ ph ui [--addr 127.0.0.1:0] [--no-open]
 - `explain` runs `EXPLAIN (FORMAT JSON)`, never `ANALYZE`.
 - `redis` runs one allowlisted read command (`GET`, `SCAN`, `HGETALL`, ...).
 - `es` runs read-only Elasticsearch calls; every request is `GET`.
+- `decrypt` prints one stored connection's plaintext JSON/DSN. It is for the
+  human, not the agent; stdout holds credentials and stderr carries a warning.
 - Exit codes: `0` success, `1` runtime/database error, `2` usage error.
 - Every database call writes one JSON audit record to stderr.
 

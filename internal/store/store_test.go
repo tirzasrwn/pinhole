@@ -392,6 +392,35 @@ func TestPlaintextStillReadsAndEncryptsOnSave(t *testing.T) {
 	}
 }
 
+func TestReadRawDecrypts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	key := filepath.Join(t.TempDir(), "key")
+	s := NewWithKey(dir, key)
+	if err := s.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	secret := "raw-secret-42"
+	if err := s.Write("api", Connection{
+		Type: TypePostgres, Mode: ModeFields, Host: "db.example", Port: 5432,
+		User: "alice", Password: secret, Database: "app",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.ReadRaw("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), secret) || !strings.Contains(string(raw), "db.example") {
+		t.Fatalf("raw = %s", raw)
+	}
+	if !json.Valid(raw) {
+		t.Fatalf("raw is not JSON: %s", raw)
+	}
+	if _, err := New(dir).ReadRaw("api"); err == nil {
+		t.Fatal("ReadRaw without key succeeded")
+	}
+}
+
 func TestRejectsInvalidNames(t *testing.T) {
 	s := New(filepath.Join(t.TempDir(), "connections"))
 	c := Connection{Type: TypePostgres, URL: "postgres://u@h/db"}

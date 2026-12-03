@@ -261,6 +261,24 @@ func (s *Store) Read(name string) (Connection, error) {
 	return Connection{Type: TypePostgres, Mode: ModeURL, URL: strings.TrimSpace(string(b))}, nil
 }
 
+// ReadRaw returns the decrypted bytes of a stored connection, for the explicit
+// "ph decrypt" command. It is the only store API that intentionally exposes
+// secrets.
+func (s *Store) ReadRaw(name string) ([]byte, error) {
+	path, err := s.Path(name)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		return s.open(b)
+	}
+	if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return os.ReadFile(s.legacyPath(name))
+}
+
 // Write stores c atomically with 0600 permissions and removes any legacy DSN.
 func (s *Store) Write(name string, c Connection) error {
 	path, err := s.Path(name)

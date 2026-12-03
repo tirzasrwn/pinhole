@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -26,6 +27,7 @@ Usage:
   ph tables <connection> [--schema S] [--limit N] [--table]
   ph describe <connection> [schema.]table [--schema S] [--table]
   ph explain <connection> <sql> [--table]
+  ph decrypt <connection>
 
   ph redis <connection> <COMMAND> [args...]
   ph es <connection> indices
@@ -45,6 +47,7 @@ Examples:
   ph tables api --schema public
   ph describe api users
   ph explain api "SELECT * FROM users WHERE email = 'a@example.test'"
+  ph decrypt api            # human only: prints stored credentials
   ph redis cache GET user:1
   ph es search search-index '{"query":{"match_all":{}},"size":20}'
 `
@@ -73,6 +76,8 @@ func run(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 		return cmdDescribe(args[1:], stdout, stderr, log)
 	case "explain":
 		return cmdExplain(args[1:], stdout, stderr, log)
+	case "decrypt":
+		return cmdDecrypt(args[1:], stdout, stderr)
 	case "redis":
 		return cmdRedis(args[1:], stdout, stderr, log)
 	case "es":
@@ -203,6 +208,31 @@ func cmdExplain(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 		}
 		return printResult(stdout, res, *table)
 	})
+}
+
+func cmdDecrypt(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: ph decrypt <connection>")
+		return 2
+	}
+	b, err := connectionStore().ReadRaw(args[0])
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintln(stderr, "ph: warning: printing stored credentials to stdout")
+	if json.Valid(b) {
+		var out bytes.Buffer
+		if err := json.Indent(&out, b, "", "  "); err == nil {
+			b = out.Bytes()
+		}
+	}
+	if _, err := stdout.Write(b); err != nil {
+		return fail(stderr, err)
+	}
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		fmt.Fprintln(stdout)
+	}
+	return 0
 }
 
 func cmdRedis(args []string, stdout, stderr io.Writer, log *slog.Logger) int {

@@ -79,6 +79,43 @@ func TestListEncryptedStore(t *testing.T) {
 	}
 }
 
+func TestDecrypt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	key := filepath.Join(t.TempDir(), "config", "ph", "key")
+	t.Setenv("PH_CONNECTIONS_DIR", dir)
+	t.Setenv("PH_KEY_FILE", key)
+	st := store.NewWithKey(dir, key)
+	if err := st.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write("api", store.Connection{
+		Type: store.TypePostgres, Mode: store.ModeFields, Host: "db.example",
+		Port: 5432, User: "alice", Password: "raw-secret-42", Database: "app",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"decrypt", "api"}, &out, &errb, testLog()); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "raw-secret-42") || !strings.Contains(out.String(), "db.example") {
+		t.Fatalf("stdout = %s", out.String())
+	}
+	if !strings.Contains(errb.String(), "warning") {
+		t.Fatalf("stderr = %s", errb.String())
+	}
+
+	t.Setenv("PH_KEY_FILE", filepath.Join(t.TempDir(), "wrong-key"))
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"decrypt", "api"}, &out, &errb, testLog()); code != 1 {
+		t.Fatalf("wrong key exit = %d", code)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("wrong key printed credentials: %s", out.String())
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"nope"}, &out, &errb, testLog()); code != 2 {

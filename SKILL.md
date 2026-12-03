@@ -13,7 +13,8 @@ key.
 
 1. **Use `ph` for all data inspection.** Never run `psql`, `redis-cli`,
    `pg_dump`, `pg_restore`, `curl` against Elasticsearch, database drivers, or
-   read `.env`, `.pgpass`, `connections/`, or application config.
+   read `.env`, `.pgpass`, `connections/`, or application config. Never run
+   `ph decrypt`; it prints credentials and is for the human only.
 2. **Writes are impossible by design.** PostgreSQL runs in a rolled-back
    read-only transaction under a `SELECT`-only role. Redis uses an allowlisted
    read client and a read-only ACL. Elasticsearch receives `GET` requests only.
