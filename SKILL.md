@@ -9,6 +9,40 @@ description: Read-only inspection through the ph CLI for PostgreSQL, Redis and E
 `ph ui`; you call the CLI by connection name and never touch the DSN, URL or API
 key.
 
+## Safety: shared and production servers
+
+This skill is routinely pointed at shared databases on dev, staging, and even
+production servers. Treat every connection as production unless the human
+explicitly says otherwise. The read-only role limits the damage, but a careless
+query can still load, lock, or exhaust a shared server.
+
+- **Smallest query first.** Start with `tables`/`describe`, then a narrow
+  `SELECT` with a `LIMIT` and indexed filters. Never `SELECT *` on a wide or
+  large table, and never scan a table just to see what is in it.
+- **Bound every read.** Keep `LIMIT`/`size`/`COUNT`/ranges small. Prefer keyset
+  pagination (`WHERE id > $last ...`) over large `OFFSET`. Stop when the output
+  reports `truncated`.
+- **Explain before anything heavy.** Run `ph explain` on a join, sort,
+  aggregation, or uncertain predicate before executing it. `EXPLAIN` here never
+  uses `ANALYZE`, so it does not execute the query.
+- **Avoid wide payloads.** Do not select `text`, `bytea`, JSON blobs, or large
+  arrays unless the answer needs them; the 5 MiB response cap aborts late.
+- **Redis:** prefer `SCAN` with a small `COUNT`; avoid `HGETALL`, `SMEMBERS`, and
+  wide `LRANGE`/`ZRANGE` on large keys; do not deep-dive `INFO`.
+- **Elasticsearch:** always send a small `size`, use filters, and avoid
+  aggregations over unbounded indices or date ranges.
+- **One command at a time.** Do not fan out concurrent `ph` calls against the
+  same shared server. The 15s statement timeout is a ceiling, not a target.
+- **Timeouts and errors mean stop**, not retry harder. Narrow the query, lower
+  the limit, or ask the human. Never retry a heavy query to see if it passes.
+- **Ask before a production-risky read.** If you cannot bound a query, or the
+  target may be production, ask the human first. Prefer an existing read-replica
+  connection when one is available.
+- Connection names are only labels. Confirm with the human which connection is
+  production; never assume a friendly name is a dev database.
+- The role, not the filter, is the boundary: never rely on the guard to make an
+  unsafe query safe, and never attempt writes or transaction control even on dev.
+
 ## Rules
 
 1. **Use `ph` for all data inspection.** Never run `psql`, `redis-cli`,
