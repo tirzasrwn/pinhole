@@ -65,15 +65,16 @@
     --mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
+  html { font-size: 17px; }
   body { margin: 0; background: var(--base); color: var(--text);
-    font-family: var(--sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-  .shell { max-width: 96rem; margin: 0 auto; padding: 2.25rem 1.5rem 4rem; }
+    font-family: var(--sans); font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  .shell { width: 100%; max-width: none; margin: 0; padding: 1.25rem 1rem 3rem; }
   .head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin: 0 0 1.1rem; }
   .kicker { font-family: var(--mono); font-size: .66rem; letter-spacing: .12em;
     text-transform: uppercase; color: var(--subtext0); margin: 0; }
-  h1 { font-family: var(--serif); font-weight: 400; font-size: 1.25rem; letter-spacing: -.02em; line-height: 1.1; margin: 0; }
-  .storepath { font-family: var(--mono); font-size: .68rem; color: var(--subtext0); margin: -.55rem 0 1rem; word-break: break-all; }
-  .cred { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .74rem; color: var(--subtext1); margin: 0 0 1rem; }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: 1.4rem; letter-spacing: -.02em; line-height: 1.1; margin: 0; }
+  .storepath { font-family: var(--mono); font-size: .76rem; color: var(--subtext0); margin: -.55rem 0 1rem; word-break: break-all; }
+  .cred { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .82rem; color: var(--subtext1); margin: 0 0 1rem; }
   .cred code { font-family: var(--mono); font-size: .95em; background: var(--crust); border: 1px solid var(--surface0); border-radius: 4px; padding: .05em .3em; }
   .cred form { margin: 0; }
   .linkbtn { font: inherit; font-size: .72rem; color: var(--text); background: var(--mantle);
@@ -81,16 +82,16 @@
   .linkbtn:hover { background: var(--surface0); }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   thead th { position: sticky; top: 0; z-index: 1; background: var(--mantle); text-align: left;
-    font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase;
+    font-family: var(--mono); font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;
     color: var(--subtext0); font-weight: 600; padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
-  th.c-name, td.c-name { width: 15rem; }
-  th.c-target, td.c-target { width: 10rem; }
-  th.c-upd, td.c-upd { width: 5.5rem; }
-  th.c-act, td.c-act { width: 8.5rem; }
+  th.c-name, td.c-name { width: 16rem; }
+  th.c-target, td.c-target { width: 12rem; }
+  th.c-upd, td.c-upd { width: 6rem; }
+  th.c-act, td.c-act { width: 9.5rem; }
   tbody tr:hover td { background: var(--mantle); }
   td { padding: .35rem .2rem; border-bottom: 1px solid var(--surface0); vertical-align: top; overflow: hidden; }
   .cell-name, .cell-type, .cell-mode, .cell-dsn, .cell-input {
-    display: block; width: 100%; font-family: var(--mono); font-size: .72rem; color: var(--text);
+    display: block; width: 100%; font-family: var(--mono); font-size: .84rem; color: var(--text);
     background: transparent; border: 1px solid transparent; border-radius: 4px; padding: .28rem .35rem;
     outline: none; transition: border-color .12s ease, background .12s ease; }
   .cell-name { font-weight: 600; }
@@ -103,31 +104,31 @@
     border: 1px solid var(--surface0); background: var(--base); }
   .cell-dsn { height: 2.4rem; min-height: 2.4rem; line-height: 1.4; }
   .fieldswrap { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3rem; }
-  .fld { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono); font-size: .58rem;
+  .fld { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono); font-size: .66rem;
     letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
   .fld.check { flex-direction: row; align-items: center; gap: .3rem; padding-top: .9rem; }
   .fld.unsafe { color: var(--red); }
   .options { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: .25rem; }
-  .cell-input { padding: .2rem .3rem; font-size: .68rem; }
-  .target { display: block; font-family: var(--mono); font-size: .68rem; color: var(--subtext0);
+  .cell-input { padding: .22rem .3rem; font-size: .8rem; }
+  .target { display: block; font-family: var(--mono); font-size: .78rem; color: var(--subtext0);
     padding: 0 .45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { display: inline-block; border-radius: 9999px; font-size: .6rem; letter-spacing: .05em;
     text-transform: uppercase; padding: .12em .5em; background: rgba(210,15,57,.10); color: var(--red); font-weight: 600; }
   .acts { display: flex; gap: .25rem; justify-content: flex-end; flex-wrap: wrap; }
-  .iconbtn { min-width: 1.7rem; height: 1.7rem; display: inline-flex; align-items: center; justify-content: center;
+  .iconbtn { min-width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center;
     background: transparent; border: 1px solid var(--surface0); border-radius: 4px; color: var(--subtext1);
-    cursor: pointer; font: inherit; font-size: .68rem; padding: 0 .4rem; }
+    cursor: pointer; font: inherit; font-size: .76rem; padding: 0 .5rem; }
   .iconbtn:hover { background: var(--surface0); }
   .iconbtn.save { background: var(--mauve); color: var(--base); border-color: var(--mauve); }
   .iconbtn.del { color: var(--red); border-color: rgba(210,15,57,.25); }
   .iconbtn.del:hover { background: rgba(210,15,57,.10); }
-  .status { display: block; font-family: var(--mono); font-size: .62rem; color: var(--subtext0);
+  .status { display: block; font-family: var(--mono); font-size: .7rem; color: var(--subtext0);
     padding: .2rem .45rem; min-height: 1.2rem; }
   .status.ok { color: var(--green); }
   .status.err { color: var(--red); }
   .empty { color: var(--subtext0); font-size: .82rem; padding: 1.4rem .45rem; }
   tfoot td { border-bottom: 0; border-top: 1px solid var(--surface0); padding: .45rem .2rem; }
-  .foot-note { font-family: var(--mono); font-size: .64rem; color: var(--subtext0); margin: 1rem 0 0; line-height: 1.8; }
+  .foot-note { font-family: var(--mono); font-size: .72rem; color: var(--subtext0); margin: 1rem 0 0; line-height: 1.8; }
   .foot-note code { background: var(--crust); border: 1px solid var(--surface0); border-radius: 3px; padding: .05em .3em; }
   .hide { display: none !important; }
 </style>
