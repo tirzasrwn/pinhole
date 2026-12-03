@@ -1,0 +1,190 @@
+{{define "page"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ph — database connections</title>
+<style>
+  :root {
+    --red: #d20f39; --yellow: #df8e1d; --green: #40a02b; --mauve: #8839ef;
+    --text: #4c4f69; --subtext1: #5c5f77; --subtext0: #6c6f85;
+    --surface1: #bcc0cc; --surface0: #ccd0da;
+    --base: #eff1f5; --mantle: #e6e9ef; --crust: #dce0e8;
+    --sans: "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", "Georgia", serif;
+    --mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--base); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 84rem; margin: 0 auto; padding: 2.25rem 1.5rem 4rem; }
+  .head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin: 0 0 1.1rem; }
+  .kicker { font-family: var(--mono); font-size: .66rem; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--subtext0); margin: 0; }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: 1.25rem;
+    letter-spacing: -.02em; line-height: 1.1; margin: 0; }
+  .storepath { font-family: var(--mono); font-size: .68rem; color: var(--subtext0);
+    margin: -.55rem 0 1rem; word-break: break-all; }
+  .cred { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+    font-size: .74rem; color: var(--subtext1); margin: 0 0 1rem; }
+  .cred code { font-family: var(--mono); font-size: .95em; background: var(--crust);
+    border: 1px solid var(--surface0); border-radius: 4px; padding: .05em .3em; }
+  .cred form { margin: 0; }
+  .linkbtn { font: inherit; font-size: .72rem; color: var(--text); background: var(--mantle);
+    border: 1px solid var(--surface0); border-radius: 4px; padding: .15rem .45rem;
+    cursor: pointer; }
+  .linkbtn:hover { background: var(--surface0); }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--mantle);
+    text-align: left; font-family: var(--mono); font-size: .62rem; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--subtext0); font-weight: 600;
+    padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
+  th.c-name, td.c-name { width: 13rem; }
+  th.c-target, td.c-target { width: 12rem; }
+  th.c-upd, td.c-upd { width: 6rem; }
+  th.c-act, td.c-act { width: 8.5rem; }
+  tbody tr:hover td { background: var(--mantle); }
+  td { padding: .3rem .2rem; border-bottom: 1px solid var(--surface0);
+    vertical-align: top; overflow: hidden; }
+  .cell-name, .cell-dsn { display: block; width: 100%; font-family: var(--mono);
+    font-size: .76rem; color: var(--text); background: transparent;
+    border: 1px solid transparent; border-radius: 4px; padding: .28rem .35rem;
+    outline: none; transition: border-color .12s ease, background .12s ease; }
+  .cell-name { font-weight: 600; }
+  .cell-name:hover, .cell-dsn:hover { border-color: var(--surface0); }
+  .cell-name:focus, .cell-dsn:focus { border-color: var(--mauve); background: var(--base); }
+  .cell-dsn { height: 2.6rem; resize: vertical; white-space: pre-wrap;
+    word-break: break-all; line-height: 1.35; color: var(--subtext1); }
+  .target { display: block; font-family: var(--mono); font-size: .68rem;
+    color: var(--subtext0); padding: 0 .45rem; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .badge { display: inline-block; border-radius: 9999px; font-size: .6rem;
+    letter-spacing: .05em; text-transform: uppercase; padding: .12em .5em;
+    background: rgba(210,15,57,.10); color: var(--red); font-weight: 600; }
+  .acts { display: flex; gap: .25rem; justify-content: flex-end; flex-wrap: wrap; }
+  .iconbtn { min-width: 1.7rem; height: 1.7rem; display: inline-flex; align-items: center;
+    justify-content: center; background: transparent; border: 1px solid var(--surface0);
+    border-radius: 4px; color: var(--subtext1); cursor: pointer; font: inherit;
+    font-size: .68rem; padding: 0 .4rem; }
+  .iconbtn:hover { background: var(--surface0); }
+  .iconbtn.save { background: var(--mauve); color: var(--base); border-color: var(--mauve); }
+  .iconbtn.del { color: var(--red); border-color: rgba(210,15,57,.25); }
+  .iconbtn.del:hover { background: rgba(210,15,57,.10); }
+  .status { display: block; font-family: var(--mono); font-size: .62rem;
+    color: var(--subtext0); padding: .2rem .45rem; min-height: 1.2rem; }
+  .status.ok { color: var(--green); }
+  .status.err { color: var(--red); }
+  .empty { color: var(--subtext0); font-size: .82rem; padding: 1.4rem .45rem; }
+  tfoot td { border-bottom: 0; border-top: 1px solid var(--surface0); padding: .45rem .2rem; }
+  .foot-note { font-family: var(--mono); font-size: .64rem; color: var(--subtext0);
+    margin: 1rem 0 0; line-height: 1.8; }
+  .foot-note code { background: var(--crust); border: 1px solid var(--surface0);
+    border-radius: 3px; padding: .05em .3em; }
+</style>
+</head>
+<body>
+<main class="shell">
+  <div class="head">
+    <p class="kicker">ph</p>
+    <h1>Database connections</h1>
+  </div>
+  <p class="storepath" title="Directory the editor reads and writes">{{.StorePath}}</p>
+
+  <p class="cred">
+    <span>Live credentials on this page. Files are private (0600), but plaintext.</span>
+    {{if .GitWarn}}
+    <span>This repo does not ignore <code>{{.GitRelPath}}</code>.</span>
+    <form method="post" action="/gitignore?t={{.Token}}">
+      <button class="linkbtn" type="submit">Add to .gitignore</button>
+    </form>
+    {{end}}
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th class="c-name">connection</th>
+        <th class="c-target">target</th>
+        <th class="c-upd">updated</th>
+        <th>DSN</th>
+        <th class="c-act">actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td class="c-name">
+          <form id="f-{{.Name}}" method="post" action="/save?t={{$.Token}}"></form>
+          <input class="cell-name" form="f-{{.Name}}" type="text" name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" spellcheck="false" aria-label="Connection name">
+        </td>
+        <td class="c-target">
+          {{if .Corrupt}}<span class="badge">unparseable</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
+          <span class="status" aria-live="polite"></span>
+        </td>
+        <td class="c-upd"><span class="target" title="{{.UpdatedAt}}">{{.Updated}}</span></td>
+        <td>
+          <textarea class="cell-dsn" form="f-{{.Name}}" name="dsn" required spellcheck="false" rows="2" aria-label="DSN for {{.Name}}">{{.DSN}}</textarea>
+        </td>
+        <td class="c-act">
+          <div class="acts">
+            <button class="iconbtn" type="button" onclick="testConn('{{.Name}}', this.closest('tr'))" title="Test {{.Name}}">test</button>
+            <button class="iconbtn save" form="f-{{.Name}}" type="submit" title="Save {{.Name}}">save</button>
+            <button class="iconbtn del" form="f-{{.Name}}" type="submit" formmethod="post" formaction="/delete?t={{$.Token}}" formnovalidate title="Delete {{.Name}}">del</button>
+          </div>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td class="c-name">
+          <form id="f-new" method="post" action="/save?t={{.Token}}"></form>
+          <input class="cell-name" form="f-new" type="text" name="name" required pattern="[a-z0-9][a-z0-9._-]*" placeholder="new-connection" autocomplete="off" spellcheck="false" aria-label="New connection name">
+        </td>
+        <td class="c-target"></td>
+        <td class="c-upd"></td>
+        <td>
+          <textarea class="cell-dsn" form="f-new" name="dsn" required spellcheck="false" rows="2" placeholder="postgres://user:password@host:5432/db?sslmode=require" aria-label="New DSN"></textarea>
+        </td>
+        <td class="c-act">
+          <div class="acts">
+            <button class="iconbtn save" form="f-new" type="submit" title="Add connection">add</button>
+          </div>
+        </td>
+      </tr>
+    </tfoot>
+  </table>
+
+  {{if not .Rows}}<p class="empty">No connections yet. Add the first one in the row below.</p>{{end}}
+
+  <p class="foot-note">
+    One file per connection: <code>connections/&lt;name&gt;.dsn</code>.
+    The AI uses <code>ph query &lt;name&gt; "SELECT ..."</code>; it never reads this directory.
+  </p>
+</main>
+<script>
+const token = {{.Token}};
+async function testConn(name, row) {
+  const el = row.querySelector('.status');
+  el.className = 'status';
+  el.textContent = 'testing...';
+  try {
+    const res = await fetch('/test?t=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({name})
+    });
+    const j = await res.json();
+    el.className = 'status ' + (j.ok ? 'ok' : 'err');
+    el.textContent = j.ok ? 'ok · ' + j.role : 'error · ' + (j.error || 'failed');
+  } catch (e) {
+    el.className = 'status err';
+    el.textContent = 'error · ' + e;
+  }
+}
+</script>
+</body>
+</html>{{end}}
