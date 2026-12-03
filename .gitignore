@@ -1,6 +1,8 @@
 bin/
 ph
+connections/
 .env
 .env.*
 *.log
 coverage.out
+.superpowers/
