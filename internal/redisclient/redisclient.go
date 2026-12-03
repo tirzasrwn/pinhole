@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -19,7 +21,14 @@ import (
 const (
 	dialTimeout         = 15 * time.Second
 	defaultMaxReplySize = 5 << 20
+	// replyFramingSlack covers RESP headers and escapes so the read cap does
+	// not reject a reply that the JSON size cap would still accept.
+	replyFramingSlack = 64 << 10
 )
+
+// errReplyTooLarge is returned by limitedConn once a reply's wire bytes exceed
+// the current budget. Do rewrites it to the same error shape as the JSON cap.
+var errReplyTooLarge = errors.New("redisclient: reply exceeds read budget")
 
 // allowed is the exact, uppercase set of commands Do will execute.
 var allowed = map[string]bool{
@@ -39,6 +48,62 @@ var allowed = map[string]bool{
 type Client struct {
 	rdb           *redis.Client
 	maxReplyBytes int
+	budget        *replyBudget
+}
+
+// replyBudget is the remaining wire bytes allowed for the current command.
+// The CLI runs one command per process, so a single budget shared by every
+// pooled connection is enough; it is reset before each command.
+type replyBudget struct {
+	remaining atomic.Int64
+}
+
+func (b *replyBudget) reset(n int64) {
+	b.remaining.Store(n)
+}
+
+// limitedConn refuses to read more than the current budget from the server.
+type limitedConn struct {
+	net.Conn
+	budget *replyBudget
+}
+
+func (c *limitedConn) Read(p []byte) (int, error) {
+	remaining := c.budget.remaining.Load()
+	if remaining <= 0 {
+		return 0, errReplyTooLarge
+	}
+	if int64(len(p)) > remaining {
+		p = p[:remaining]
+	}
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.budget.remaining.Add(-int64(n))
+	}
+	return n, err
+}
+
+// replyCapHook resets the read budget before each command.
+type replyCapHook struct {
+	client *Client
+}
+
+func (h *replyCapHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (h *replyCapHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		h.client.budget.reset(h.client.replyReadLimit())
+		return next(ctx, cmd)
+	}
+}
+
+func (h *replyCapHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		h.client.budget.reset(h.client.replyReadLimit())
+		return next(ctx, cmds)
+	}
 }
 
 // Result is the outcome of a single command.
@@ -58,7 +123,29 @@ func New(rawURL string) (*Client, error) {
 	opts.DialTimeout = dialTimeout
 	opts.ReadTimeout = dialTimeout
 	opts.WriteTimeout = dialTimeout
-	return &Client{rdb: redis.NewClient(opts), maxReplyBytes: defaultMaxReplySize}, nil
+
+	budget := &replyBudget{}
+	baseDialer := redis.NewDialer(opts)
+	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := baseDialer(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &limitedConn{Conn: conn, budget: budget}, nil
+	}
+
+	c := &Client{rdb: redis.NewClient(opts), maxReplyBytes: defaultMaxReplySize, budget: budget}
+	budget.reset(c.replyReadLimit())
+	c.rdb.AddHook(&replyCapHook{client: c})
+	return c, nil
+}
+
+// replyReadLimit is the wire-byte budget for one reply.
+func (c *Client) replyReadLimit() int64 {
+	if c.maxReplyBytes <= 0 {
+		return replyFramingSlack
+	}
+	return int64(c.maxReplyBytes) + replyFramingSlack
 }
 
 // Close releases the client's connections.
@@ -85,6 +172,9 @@ func (c *Client) Do(ctx context.Context, command string, args ...string) (*Resul
 
 	reply, err := c.rdb.Do(ctx, call...).Result()
 	if err != nil {
+		if errors.Is(err, errReplyTooLarge) {
+			return nil, fmt.Errorf("redisclient: %s: reply exceeds %d bytes", command, c.maxReplyBytes)
+		}
 		return nil, fmt.Errorf("redisclient: %s: %w", command, err)
 	}
 
