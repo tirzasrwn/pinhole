@@ -76,6 +76,9 @@ func TestListShowsTarget(t *testing.T) {
 	if strings.Contains(body, "alice@db.example:super-secret") {
 		t.Fatal("target cell leaked the password")
 	}
+	if !strings.Contains(body, `type="password" name="url"`) {
+		t.Fatal("URL/DSN is not masked by default")
+	}
 }
 
 func TestSaveRejectsBadInput(t *testing.T) {

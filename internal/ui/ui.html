@@ -1,6 +1,6 @@
 {{define "fields"}}
 <div class="urlwrap">
-  <textarea class="cell-dsn" form="{{.FormID}}" name="url" spellcheck="false" rows="3" placeholder="postgres://user:password@host:5432/db  |  redis://...  |  https://..." aria-label="URL or DSN">{{.URL}}</textarea>
+  <input class="cell-dsn secret" form="{{.FormID}}" type="password" name="url" value="{{.URL}}" spellcheck="false" autocomplete="off" placeholder="postgres://user:password@host:5432/db  |  redis://...  |  https://..." aria-label="URL or DSN">
 </div>
 <div class="fieldswrap">
   <label class="fld" data-for="postgres redis elasticsearch">host
@@ -13,7 +13,7 @@
     <input class="cell-input" form="{{.FormID}}" type="text" name="user" value="{{.User}}" placeholder="user" autocomplete="off" spellcheck="false">
   </label>
   <label class="fld" data-for="postgres redis elasticsearch">password
-    <input class="cell-input" form="{{.FormID}}" type="password" name="password" value="{{.Password}}" autocomplete="new-password">
+    <input class="cell-input secret" form="{{.FormID}}" type="password" name="password" value="{{.Password}}" autocomplete="new-password">
   </label>
   <label class="fld" data-for="postgres redis">database
     <input class="cell-input" form="{{.FormID}}" type="text" name="database" value="{{.Database}}" placeholder="database / db" autocomplete="off" spellcheck="false">
@@ -37,7 +37,7 @@
     </select>
   </label>
   <label class="fld" data-for="elasticsearch">API key
-    <input class="cell-input" form="{{.FormID}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" placeholder="ES only">
+    <input class="cell-input secret" form="{{.FormID}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" placeholder="ES only">
   </label>
 </div>
 <div class="options">
@@ -101,8 +101,7 @@
     font-size: .55rem; letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
   .cell-type, .cell-mode, .cell-dsn {
     border: 1px solid var(--surface0); background: var(--base); }
-  .cell-dsn { height: 4.4rem; min-height: 4.4rem; resize: vertical; white-space: pre-wrap;
-    word-break: break-all; line-height: 1.4; }
+  .cell-dsn { height: 2.4rem; min-height: 2.4rem; line-height: 1.4; }
   .fieldswrap { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3rem; }
   .fld { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono); font-size: .58rem;
     letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
@@ -254,6 +253,10 @@ function syncRow(row) {
 document.querySelectorAll('tr.connect').forEach(row => {
   row.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => syncRow(row)));
   syncRow(row);
+});
+document.querySelectorAll('.secret').forEach(el => {
+  el.addEventListener('focus', () => { el.type = 'text'; });
+  el.addEventListener('blur', () => { el.type = 'password'; });
 });
 async function testConn(name, row) {
   const el = row.querySelector('.status');
