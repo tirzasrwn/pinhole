@@ -150,11 +150,18 @@ func TestSaveRedisAndElastic(t *testing.T) {
 			t.Fatalf("%s read = %+v, %v", tc.name, got, err)
 		}
 	}
+	es, err := store.New(s.st.Dir).Read("search")
+	if err != nil || !es.Insecure {
+		t.Fatalf("elasticsearch tls_skip_verify = %+v, %v", es, err)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?t=testtoken", nil))
 	body := rec.Body.String()
 	if !strings.Contains(body, "redis") || !strings.Contains(body, "elasticsearch") || !strings.Contains(body, "127.0.0.1:9200") {
 		t.Fatalf("page missing types/targets: %s", body)
+	}
+	if !strings.Contains(body, `name="tls_skip_verify"`) {
+		t.Fatal("skip TLS verify checkbox missing")
 	}
 	if strings.Contains(body, "127.0.0.1:9200secret-key") {
 		t.Fatal("target cell leaked the API key")

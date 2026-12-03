@@ -39,6 +39,8 @@
   <label class="fld" data-for="elasticsearch">API key
     <input class="cell-input" form="{{.FormID}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" placeholder="ES only">
   </label>
+</div>
+<div class="options">
   <label class="fld check unsafe" data-for="elasticsearch">skip TLS verify
     <input form="{{.FormID}}" type="checkbox" name="tls_skip_verify" {{if .Insecure}}checked{{end}}>
   </label>
@@ -106,6 +108,7 @@
     letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
   .fld.check { flex-direction: row; align-items: center; gap: .3rem; padding-top: .9rem; }
   .fld.unsafe { color: var(--red); }
+  .options { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: .25rem; }
   .cell-input { padding: .2rem .3rem; font-size: .68rem; }
   .target { display: block; font-family: var(--mono); font-size: .68rem; color: var(--subtext0);
     padding: 0 .45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
