@@ -128,7 +128,7 @@ func startEnv(ctx context.Context, image string) (*testEnv, func(), error) {
 		"writer": swap("ai_writer", writerPassword),
 		"admin":  adminDSN,
 	} {
-		if err := st.Write(name, dsn); err != nil {
+		if err := st.Write(name, store.Connection{Type: store.TypePostgres, URL: dsn}); err != nil {
 			cleanup()
 			return nil, nil, err
 		}

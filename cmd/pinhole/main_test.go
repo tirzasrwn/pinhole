@@ -40,7 +40,7 @@ func TestList(t *testing.T) {
 	t.Setenv("PH_CONNECTIONS_DIR", dir)
 	st := store.New(dir)
 	for _, name := range []string{"worker", "api"} {
-		if err := st.Write(name, "postgres://u:p@127.0.0.1:1/db"); err != nil {
+		if err := st.Write(name, store.Connection{Type: store.TypePostgres, URL: "postgres://u:p@127.0.0.1:1/db"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,7 +48,7 @@ func TestList(t *testing.T) {
 	if code := run([]string{"--list"}, &out, &errb, testLog()); code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
-	if out.String() != "api\nworker\n" {
+	if out.String() != "api\tpostgres\nworker\tpostgres\n" {
 		t.Fatalf("stdout = %q", out.String())
 	}
 }
@@ -77,6 +77,22 @@ func TestQueryMissingConnectionDoesNotLeak(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty", out.String())
+	}
+}
+
+func TestRedisAndESMissingConnection(t *testing.T) {
+	t.Setenv("PH_CONNECTIONS_DIR", filepath.Join(t.TempDir(), "connections"))
+	for _, args := range [][]string{
+		{"redis", "missing", "GET", "x"},
+		{"es", "missing", "indices"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb, testLog()); code != 1 {
+			t.Fatalf("%v exit = %d, want 1", args, code)
+		}
+		if strings.Contains(errb.String(), "postgres://") {
+			t.Fatalf("%v leaked URL: %q", args, errb.String())
+		}
 	}
 }
 

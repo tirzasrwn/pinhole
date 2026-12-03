@@ -109,12 +109,14 @@ func sameOrigin(r *http.Request) bool {
 
 type connectionRow struct {
 	Name      string
+	Type      string
 	Target    string
 	Updated   string
 	UpdatedAt string
 	ModTime   time.Time
 	Corrupt   bool
-	DSN       string
+	URL       string
+	APIKey    string
 }
 
 type listPage struct {
@@ -149,12 +151,18 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		page.GitRelPath = filepath.ToSlash(gs.RelPath) + "/"
 	}
 	for _, name := range names {
-		dsn, err := st.Read(name)
+		conn, err := st.Read(name)
 		if err != nil {
 			continue
 		}
-		target := store.Target(dsn)
-		row := connectionRow{Name: name, DSN: dsn, Target: target, Corrupt: target == ""}
+		row := connectionRow{
+			Name:   name,
+			Type:   string(conn.Type),
+			URL:    conn.URL,
+			APIKey: conn.APIKey,
+			Target: store.Target(conn),
+		}
+		row.Corrupt = store.Validate(conn) != nil
 		if fi, err := os.Stat(mustPath(st, name)); err == nil {
 			row.ModTime = fi.ModTime()
 			row.Updated = relTime(fi.ModTime(), time.Now())
@@ -183,12 +191,16 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid connection name; use lowercase letters, digits, dot, dash, underscore", http.StatusBadRequest)
 		return
 	}
-	dsn := strings.TrimSpace(r.PostFormValue("dsn"))
-	if err := store.ValidateDSN(dsn); err != nil {
+	conn := store.Connection{
+		Type:   store.Type(strings.TrimSpace(r.PostFormValue("type"))),
+		URL:    strings.TrimSpace(r.PostFormValue("url")),
+		APIKey: strings.TrimSpace(r.PostFormValue("api_key")),
+	}
+	if err := store.Validate(conn); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := store.New(s.dir).Write(name, dsn); err != nil {
+	if err := store.New(s.dir).Write(name, conn); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

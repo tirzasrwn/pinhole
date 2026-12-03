@@ -42,8 +42,10 @@
     text-align: left; font-family: var(--mono); font-size: .62rem; letter-spacing: .1em;
     text-transform: uppercase; color: var(--subtext0); font-weight: 600;
     padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
-  th.c-name, td.c-name { width: 13rem; }
-  th.c-target, td.c-target { width: 12rem; }
+  th.c-name, td.c-name { width: 11rem; }
+  th.c-type, td.c-type { width: 8rem; }
+  th.c-target, td.c-target { width: 10rem; }
+  th.c-key, td.c-key { width: 9rem; }
   th.c-upd, td.c-upd { width: 6rem; }
   th.c-act, td.c-act { width: 8.5rem; }
   tbody tr:hover td { background: var(--mantle); }
@@ -54,6 +56,12 @@
     border: 1px solid transparent; border-radius: 4px; padding: .28rem .35rem;
     outline: none; transition: border-color .12s ease, background .12s ease; }
   .cell-name { font-weight: 600; }
+  .cell-type, .cell-key { display: block; width: 100%; font-family: var(--mono);
+    font-size: .7rem; color: var(--text); background: transparent;
+    border: 1px solid transparent; border-radius: 4px; padding: .3rem .35rem;
+    outline: none; }
+  .cell-type:hover, .cell-key:hover { border-color: var(--surface0); }
+  .cell-type:focus, .cell-key:focus { border-color: var(--mauve); background: var(--base); }
   .cell-name:hover, .cell-dsn:hover { border-color: var(--surface0); }
   .cell-name:focus, .cell-dsn:focus { border-color: var(--mauve); background: var(--base); }
   .cell-dsn { height: 2.6rem; resize: vertical; white-space: pre-wrap;
@@ -107,9 +115,11 @@
     <thead>
       <tr>
         <th class="c-name">connection</th>
+        <th class="c-type">type</th>
         <th class="c-target">target</th>
         <th class="c-upd">updated</th>
-        <th>DSN</th>
+        <th>URL / DSN</th>
+        <th class="c-key">API key</th>
         <th class="c-act">actions</th>
       </tr>
     </thead>
@@ -120,13 +130,23 @@
           <form id="f-{{.Name}}" method="post" action="/save?t={{$.Token}}"></form>
           <input class="cell-name" form="f-{{.Name}}" type="text" name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" spellcheck="false" aria-label="Connection name">
         </td>
+        <td class="c-type">
+          <select class="cell-type" form="f-{{.Name}}" name="type" aria-label="Type for {{.Name}}">
+            <option value="postgres" {{if eq .Type "postgres"}}selected{{end}}>postgres</option>
+            <option value="redis" {{if eq .Type "redis"}}selected{{end}}>redis</option>
+            <option value="elasticsearch" {{if eq .Type "elasticsearch"}}selected{{end}}>elasticsearch</option>
+          </select>
+        </td>
         <td class="c-target">
-          {{if .Corrupt}}<span class="badge">unparseable</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
+          {{if .Corrupt}}<span class="badge">invalid</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
           <span class="status" aria-live="polite"></span>
         </td>
         <td class="c-upd"><span class="target" title="{{.UpdatedAt}}">{{.Updated}}</span></td>
         <td>
-          <textarea class="cell-dsn" form="f-{{.Name}}" name="dsn" required spellcheck="false" rows="2" aria-label="DSN for {{.Name}}">{{.DSN}}</textarea>
+          <textarea class="cell-dsn" form="f-{{.Name}}" name="url" required spellcheck="false" rows="2" aria-label="URL or DSN for {{.Name}}">{{.URL}}</textarea>
+        </td>
+        <td class="c-key">
+          <input class="cell-key" form="f-{{.Name}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" aria-label="Elasticsearch API key for {{.Name}}" placeholder="ES only">
         </td>
         <td class="c-act">
           <div class="acts">
@@ -144,10 +164,20 @@
           <form id="f-new" method="post" action="/save?t={{.Token}}"></form>
           <input class="cell-name" form="f-new" type="text" name="name" required pattern="[a-z0-9][a-z0-9._-]*" placeholder="new-connection" autocomplete="off" spellcheck="false" aria-label="New connection name">
         </td>
+        <td class="c-type">
+          <select class="cell-type" form="f-new" name="type" aria-label="New connection type">
+            <option value="postgres">postgres</option>
+            <option value="redis">redis</option>
+            <option value="elasticsearch">elasticsearch</option>
+          </select>
+        </td>
         <td class="c-target"></td>
         <td class="c-upd"></td>
         <td>
-          <textarea class="cell-dsn" form="f-new" name="dsn" required spellcheck="false" rows="2" placeholder="postgres://user:password@host:5432/db?sslmode=require" aria-label="New DSN"></textarea>
+          <textarea class="cell-dsn" form="f-new" name="url" required spellcheck="false" rows="2" placeholder="postgres://... | redis://... | https://..." aria-label="New URL or DSN"></textarea>
+        </td>
+        <td class="c-key">
+          <input class="cell-key" form="f-new" type="password" name="api_key" autocomplete="off" spellcheck="false" placeholder="ES only" aria-label="New Elasticsearch API key">
         </td>
         <td class="c-act">
           <div class="acts">
@@ -161,7 +191,7 @@
   {{if not .Rows}}<p class="empty">No connections yet. Add the first one in the row below.</p>{{end}}
 
   <p class="foot-note">
-    One file per connection: <code>connections/&lt;name&gt;.dsn</code>.
+    One file per connection: <code>connections/&lt;name&gt;.json</code>.
     The AI uses <code>ph query &lt;name&gt; "SELECT ..."</code>; it never reads this directory.
   </p>
 </main>

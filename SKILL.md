@@ -1,57 +1,91 @@
 ---
 name: pinhole
-description: Read-only PostgreSQL inspection through the ph CLI. Use for any question about a database schema, table, column, index, query plan, or data. Never use psql, pg_dump, .env or connection files.
+description: Read-only inspection through the ph CLI for PostgreSQL, Redis and Elasticsearch. Use for questions about schemas, tables, keys, indices, mappings, query plans or data. Never use psql, redis-cli, curl to Elasticsearch, pg_dump, .env or connection files.
 ---
 
 # pinhole
 
-`ph` is a read-only PostgreSQL CLI for AI agents. The human configures
-credentials with `ph ui`; you call the CLI by connection name and never touch
-the DSN.
+`ph` is a read-only CLI for AI agents. The human configures credentials with
+`ph ui`; you call the CLI by connection name and never touch the DSN, URL or API
+key.
 
 ## Rules
 
-1. **Use `ph` for all database inspection.** Never run `psql`, `pg_dump`,
-   `pg_restore`, database drivers, or read `.env`, `.pgpass`,
-   `connections/`, or application config. The agent must
-   never see or handle database credentials.
-2. **Writes are impossible by design.** Every call runs in a read-only,
-   rolled-back transaction under a `SELECT`-only role. Do not attempt
-   `INSERT`/`UPDATE`/`DELETE`/`DROP`/`ALTER`/`TRUNCATE`/`COPY`/`CALL`/`DO`,
-   `nextval`, or transaction control. If a change is needed, write the SQL and
-   give it to the human to review and run.
-3. **Do not try to bypass the guard.** Multiple statements, CTE-DML
-   (`WITH x AS (DELETE ...)`), and dangerous functions are rejected on purpose.
+1. **Use `ph` for all data inspection.** Never run `psql`, `redis-cli`,
+   `pg_dump`, `pg_restore`, `curl` against Elasticsearch, database drivers, or
+   read `.env`, `.pgpass`, `connections/`, or application config.
+2. **Writes are impossible by design.** PostgreSQL runs in a rolled-back
+   read-only transaction under a `SELECT`-only role. Redis uses an allowlisted
+   read client and a read-only ACL. Elasticsearch receives `GET` requests only.
+   Do not attempt `INSERT`/`UPDATE`/`DELETE`/`DROP`/`ALTER`/`TRUNCATE`,
+   `SET`/`DEL`/`FLUSHALL`, `POST`/`PUT`/`DELETE`, or transaction control.
+3. **Do not try to bypass the guard.** Multi-statement SQL, CTE-DML, dangerous
+   functions and Redis admin commands are rejected on purpose.
 4. If no connection exists, ask the human to run `ph ui` and add one. Do not
    create or edit files in `connections/` yourself.
 
 ## Workflow
 
-1. `ph --list` to see available connection names.
-2. `ph tables <connection>` to find tables/views. Add `--schema` to narrow.
-3. `ph describe <connection> [schema.]table` for columns, types, keys and
-   indexes.
-4. `ph query <connection> "SELECT ..."` with the smallest useful statement.
-5. `ph explain <connection> "SELECT ..."` before a heavy or uncertain query;
-   check that an index is used.
+```bash
+ph --list                         # names and types
+```
 
-All commands print JSON by default. Add `--table` only when a human will read
-the output. `--limit N` changes the row cap per query.
+### PostgreSQL
+
+```bash
+ph tables <conn> [--schema S]
+ph describe <conn> [schema.]table
+ph query <conn> "SELECT ..." [--limit N]
+ph explain <conn> "SELECT ..."
+```
+
+1. `tables` to find relations.
+2. `describe` for columns, types, keys and indexes.
+3. `query` with the smallest useful statement.
+4. `explain` before a heavy or uncertain query.
+
+### Redis
+
+```bash
+ph redis <conn> SCAN 0 MATCH 'user:*' COUNT 100
+ph redis <conn> TYPE user:1
+ph redis <conn> GET user:1
+ph redis <conn> HGETALL user:1
+ph redis <conn> LRANGE queue 0 49
+ph redis <conn> INFO
+```
+
+Allowed reads only: `GET`, `MGET`, `STRLEN`, `GETRANGE`, `EXISTS`, `TYPE`,
+`TTL`, `PTTL`, `SCAN`, `RANDOMKEY`, `HGET`, `HMGET`, `HGETALL`, `HKEYS`,
+`HVALS`, `HLEN`, `HEXISTS`, `LRANGE`, `LLEN`, `LINDEX`, `SMEMBERS`, `SCARD`,
+`SISMEMBER`, `ZRANGE`, `ZRANGEBYSCORE`, `ZCARD`, `ZSCORE`, `ZRANK`, `INFO`,
+`DBSIZE`, `PING`. Prefer `SCAN` over `KEYS`.
+
+### Elasticsearch
+
+```bash
+ph es <conn> indices
+ph es <conn> mapping <index>
+ph es <conn> count <index>
+ph es <conn> get <index> <id>
+ph es <conn> search <index> '{"query":{"match_all":{}},"size":20}'
+```
+
+All requests are `GET`. Keep `size` small and use filters; the response is
+capped.
 
 ## Query rules
 
-- **Always `LIMIT`.** Default 200 rows, hard cap 1000. If `truncated` is true,
-  narrow the query instead of asking for more rows blindly.
-- **Select only needed columns.** Avoid `SELECT *` on wide tables.
-- **Filter on indexed columns** (see `describe` indexes).
-- **Prefer keyset pagination** (`WHERE id > :last ORDER BY id LIMIT n`) over
-  large offsets.
-- `estimated_rows` from `ph tables` is a rough `pg_class.reltuples` hint, not
-  an exact count.
-- Results are capped at 5 MiB. If `truncation_reason` is `response_size`,
-  select fewer/narrower columns.
-- A query over 15s is cancelled. Simplify it or use `ph explain` first.
-- Quote SQL as one shell argument; avoid interpolating untrusted text.
+- **Always bound the result.** PostgreSQL `LIMIT` (default 200, hard cap 1000);
+  Elasticsearch `size`; Redis `SCAN COUNT` and small ranges.
+- Select only needed columns / fields.
+- Filter on indexed columns (PostgreSQL) or query fields with mappings
+  (Elasticsearch).
+- Prefer keyset pagination over large offsets.
+- Results are capped at 5 MiB. Narrow the query when it truncates or errors as
+  too large.
+- Queries over 15s are cancelled.
+- Output is JSON by default; add `--table` for a human table (PostgreSQL).
 
 ## Schema notes and naming conventions
 
@@ -59,11 +93,17 @@ the output. `--limit N` changes the row cap per query.
      writing queries. Keep credentials out of this file. -->
 
 - Connections and what they point at:
-  - `api` —
-- Schemas in use:
+  - `api` — postgres
+  - `cache` — redis
+  - `search` — elasticsearch
+- PostgreSQL schemas:
   - `public` —
 - Core tables:
-  - `...` — purpose:
+- Redis key conventions:
+  - `user:<id>` —
+  - `queue:<name>` —
+- Elasticsearch indices:
+  - `...` — purpose / time field:
 - Naming conventions:
   - tables:
   - columns:
@@ -72,12 +112,12 @@ the output. `--limit N` changes the row cap per query.
   - soft deletes:
 - Enum/status values:
 - Important indexes:
-- Known large tables / avoid full scans:
-- Business rules the SQL must respect:
-- Preferred reporting schema/views:
+- Known large tables/indices — avoid full scans:
+- Business rules the SQL/query must respect:
+- Preferred reporting views:
 
 ## Output expectations
 
-Show the command you ran, the columns/rows that matter, and note when a result
-was truncated. For schema changes, output reviewed SQL for the human; never try
-to execute it.
+Show the command you ran, the fields/rows that matter, and note truncation. For
+schema/write changes, output reviewed SQL or commands for the human; never try
+to execute them.

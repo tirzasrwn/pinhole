@@ -13,6 +13,7 @@ import (
 
 	"github.com/developer/pinhole/internal/app"
 	"github.com/developer/pinhole/internal/db"
+	"github.com/developer/pinhole/internal/elastic"
 	"github.com/developer/pinhole/internal/store"
 	"github.com/developer/pinhole/internal/ui"
 )
@@ -25,6 +26,14 @@ Usage:
   ph tables <connection> [--schema S] [--limit N] [--table]
   ph describe <connection> [schema.]table [--schema S] [--table]
   ph explain <connection> <sql> [--table]
+
+  ph redis <connection> <COMMAND> [args...]
+  ph es <connection> indices
+  ph es <connection> mapping <index>
+  ph es <connection> count <index>
+  ph es <connection> search <index> '<json>'
+  ph es <connection> get <index> <id>
+
   ph ui [--addr 127.0.0.1:0] [--no-open]
 
 Credentials live in connections/<name>.dsn (or $PH_CONNECTIONS_DIR).
@@ -36,6 +45,8 @@ Examples:
   ph tables api --schema public
   ph describe api users
   ph explain api "SELECT * FROM users WHERE email = 'a@example.test'"
+  ph redis cache GET user:1
+  ph es search search-index '{"query":{"match_all":{}},"size":20}'
 `
 
 func main() {
@@ -62,6 +73,10 @@ func run(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 		return cmdDescribe(args[1:], stdout, stderr, log)
 	case "explain":
 		return cmdExplain(args[1:], stdout, stderr, log)
+	case "redis":
+		return cmdRedis(args[1:], stdout, stderr, log)
+	case "es":
+		return cmdES(args[1:], stdout, stderr, log)
 	case "ui":
 		return cmdUI(args[1:], stderr, log)
 	default:
@@ -80,12 +95,17 @@ func connectionsDir() string {
 }
 
 func listConnections(stdout, stderr io.Writer) int {
-	names, err := store.New(connectionsDir()).List()
+	st := store.New(connectionsDir())
+	names, err := st.List()
 	if err != nil {
 		return fail(stderr, err)
 	}
 	for _, name := range names {
-		fmt.Fprintln(stdout, name)
+		c, err := st.Read(name)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(stdout, "%s\t%s\n", name, c.Type)
 	}
 	return 0
 }
@@ -179,6 +199,97 @@ func cmdExplain(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 		}
 		return printResult(stdout, res, *table)
 	})
+}
+
+func cmdRedis(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
+	if len(args) < 2 {
+		fmt.Fprintln(stderr, "usage: ph redis <connection> <COMMAND> [args...]")
+		return 2
+	}
+	name, command, rest := args[0], args[1], args[2:]
+	return withConn(name, stderr, log, func(c *app.Conn) error {
+		res, err := c.RedisDo(context.Background(), command, rest...)
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(res)
+	})
+}
+
+func cmdES(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
+	if len(args) < 2 {
+		fmt.Fprintln(stderr, "usage: ph es <connection> indices|mapping|count|search|get ...")
+		return 2
+	}
+	name, op, rest := args[0], args[1], args[2:]
+	return withConn(name, stderr, log, func(c *app.Conn) error {
+		ctx := context.Background()
+		var res any
+		switch op {
+		case "indices":
+			r, err := c.ElasticIndices(ctx)
+			if err != nil {
+				return err
+			}
+			res = r
+		case "mapping", "count":
+			if len(rest) != 1 {
+				return fmt.Errorf("usage: ph es <connection> %s <index>", op)
+			}
+			var err error
+			if op == "mapping" {
+				res, err = c.ElasticMapping(ctx, rest[0])
+			} else {
+				res, err = c.ElasticCount(ctx, rest[0])
+			}
+			if err != nil {
+				return err
+			}
+		case "search":
+			if len(rest) < 2 {
+				return fmt.Errorf("usage: ph es <connection> search <index> '<json>'")
+			}
+			body := strings.Join(rest[1:], " ")
+			if !json.Valid([]byte(body)) {
+				return fmt.Errorf("search body is not valid JSON")
+			}
+			r, err := c.ElasticSearch(ctx, rest[0], []byte(body))
+			if err != nil {
+				return err
+			}
+			res = r
+		case "get":
+			if len(rest) != 2 {
+				return fmt.Errorf("usage: ph es <connection> get <index> <id>")
+			}
+			r, err := c.ElasticGetDoc(ctx, rest[0], rest[1])
+			if err != nil {
+				return err
+			}
+			res = r
+		default:
+			return fmt.Errorf("unknown es command %q", op)
+		}
+		return printElastic(stdout, res)
+	})
+}
+
+func printElastic(w io.Writer, v any) error {
+	switch x := v.(type) {
+	case *elastic.Response:
+		if len(x.Body) == 0 {
+			_, err := fmt.Fprintln(w, "{}")
+			return err
+		}
+		_, err := fmt.Fprintln(w, string(x.Body))
+		return err
+	default:
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(v)
+	}
 }
 
 func cmdUI(args []string, stderr io.Writer, log *slog.Logger) int {

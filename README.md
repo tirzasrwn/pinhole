@@ -1,8 +1,9 @@
 # pinhole
 
-`ph` is a read-only PostgreSQL bridge for AI agents. It replaces the original
-MCP server: the agent calls a small CLI, and credentials are configured once
-through a loopback-only web UI. The agent never sees the DSN.
+`ph` is a read-only data bridge for AI agents: PostgreSQL, Redis and
+Elasticsearch. It replaces the original MCP server: the agent calls a small CLI,
+and credentials are configured once through a loopback-only web UI. The agent
+never sees the DSN, URL or API key.
 
 Binary: **`ph`** (source in `cmd/pinhole`).
 
@@ -30,6 +31,14 @@ ph query <connection> <sql> [--limit N] [--table]
 ph tables <connection> [--schema S] [--limit N] [--table]
 ph describe <connection> [schema.]table [--schema S] [--table]
 ph explain <connection> <sql> [--table]
+
+ph redis <connection> <COMMAND> [args...]
+ph es <connection> indices
+ph es <connection> mapping <index>
+ph es <connection> count <index>
+ph es <connection> search <index> '<json>'
+ph es <connection> get <index> <id>
+
 ph ui [--addr 127.0.0.1:0] [--no-open]
 ```
 
@@ -37,47 +46,68 @@ ph ui [--addr 127.0.0.1:0] [--no-open]
 - `tables` lists tables/views with `pg_class` row estimates.
 - `describe` returns columns, types, nullability, constraints and indexes.
 - `explain` runs `EXPLAIN (FORMAT JSON)`, never `ANALYZE`.
+- `redis` runs one allowlisted read command (`GET`, `SCAN`, `HGETALL`, ...).
+- `es` runs read-only Elasticsearch calls; every request is `GET`.
 - Exit codes: `0` success, `1` runtime/database error, `2` usage error.
 - Every database call writes one JSON audit record to stderr.
 
 ## Credentials
 
-Connections live in `./connections/<name>.dsn` (override with
-`PH_CONNECTIONS_DIR`). Each file is a raw PostgreSQL DSN:
+Connections live in `./connections/<name>.json` (override with
+`PH_CONNECTIONS_DIR`):
 
-```text
-postgres://ai_readonly:...@db.example:5432/app?sslmode=require
+```json
+{"type":"postgres","url":"postgres://ai_readonly:...@db.example:5432/app?sslmode=require"}
+{"type":"redis","url":"redis://ai_readonly:...@redis.example:6379/0"}
+{"type":"elasticsearch","url":"https://elastic.example:9200","api_key":"..."}
 ```
 
-`ph ui` opens a loopback-only editor. It can add, edit, test and delete
-connections. The directory is created `0700`, files are written atomically with
-`0600`, and the UI warns when the directory is not gitignored, with a button to
-add `connections/` to the top-level `.gitignore`.
+A legacy `connections/<name>.dsn` is still read as a PostgreSQL connection; the
+UI writes JSON and removes the legacy file.
+
+`ph ui` opens a loopback-only editor with a type selector, a URL/DSN field and
+an Elasticsearch API-key field. It can add, edit, test and delete connections.
+The directory is created `0700`, files are written atomically with `0600`, and
+the UI warns when the directory is not gitignored, with a button to add
+`connections/` to the top-level `.gitignore`.
 
 Credentials are plaintext, like `portlog`'s stored curls. Anyone who can read
 the file can connect. Use disk encryption, a dedicated OS account, or a secret
 manager if that is not enough for your machine.
 
-## Database role
+## Read-only credentials
 
-Connect `ph` as a role that only has `SELECT`: no superuser, no `CREATEDB`,
-`CREATEROLE`, `BYPASSRLS` or `REPLICATION`, no table/sequence write privilege,
-and no schema or database `CREATE`. `ph` verifies this on every command and
-refuses to run otherwise. Revoke `EXECUTE` from `PUBLIC` on dangerous functions
-where possible (`pg_terminate_backend`, `pg_read_file`, `lo_import`, `dblink`,
-`nextval`, ...).
+The database/server credential is the real boundary, not the CLI filter.
+
+**PostgreSQL:** connect as a role that only has `SELECT`: no superuser, no
+`CREATEDB`, `CREATEROLE`, `BYPASSRLS` or `REPLICATION`, no table/sequence write
+privilege, and no schema or database `CREATE`. `ph` verifies this on every
+command and refuses to run otherwise. Revoke `EXECUTE` from `PUBLIC` on
+dangerous functions where possible.
+
+**Redis:** use an ACL user limited to reads, for example
+`ACL SETUSER ai_readonly on >password ~* +@read -@write -@admin -@dangerous`.
+The CLI allowlist rejects `SET`, `DEL`, `FLUSH*`, `EVAL`, `CONFIG`, `MONITOR`
+and friends before contacting the server, but the ACL is what protects you.
+
+**Elasticsearch:** use an API key/role with read privileges only (index
+`read`/`view_index_metadata`, no write or manage). `ph` only sends `GET`, but the
+role is the boundary.
 
 
 ## Defense in depth
 
 1. **Role grants (primary).** A `SELECT`-only database role. Even a guard
    bypass cannot write.
-2. **Read-only transaction.** `AccessMode: pgx.ReadOnly`, always rolled back,
-   with `SET LOCAL statement_timeout = '15s'` and `lock_timeout = '2s'`.
-3. **Statement filter (convenience only).** Rejects multiple statements and
+2. **PostgreSQL read-only transaction.** `AccessMode: pgx.ReadOnly`, always
+   rolled back, with `SET LOCAL statement_timeout = '15s'` and
+   `lock_timeout = '2s'`. Redis/Elasticsearch have no transaction equivalent;
+   their server-side read-only ACL/API key is the boundary.
+3. **Statement/command filter (convenience only).** Rejects multiple statements and
    obvious writes/DDL/`COPY`/`DO`/`CALL`, plus dangerous functions
    (`nextval`, `pg_terminate_backend`, `pg_sleep`, `dblink`, `lo_*`,
-   `pg_read_file`, ...). The code says explicitly that this is **not** the
+   `pg_read_file`, ...). Redis uses a read-command allowlist and Elasticsearch
+   sends `GET` only. The code says explicitly that these are **not** the
    security boundary.
 
 On every `ph` database command, startup verification refuses a superuser or a
@@ -97,9 +127,12 @@ calls, and anyone who can read `connections/`, the audit log, or the UI URL.
 
 **Mitigated:**
 
-- Writes, DDL, CTE-DML, multi-statement, `nextval` and dangerous functions are
-  rejected by the filter, the read-only transaction, and the role grants
-  independently.
+- PostgreSQL writes, DDL, CTE-DML, multi-statement, `nextval` and dangerous
+  functions are rejected by the filter, the read-only transaction, and the
+  role grants independently.
+- Redis write/admin commands are rejected by the allowlist and by the ACL.
+- Elasticsearch only receives `GET`; redirects are not followed, so the API key
+  cannot move to another host.
 - The agent is told (by `SKILL.md`) never to read `connections/`, `.env`, or
   config files; the CLI gives it only the connection name.
 - DSN and password never appear in command output, audit logs, UI test
@@ -140,7 +173,9 @@ Integration tests prove:
 - multi-statement input rejected
 - row limit, hard cap, response cap and statement timeout enforced
 - tables/describe/explain work through the same app path
-- the DSN and password never appear in errors or audit logs
+- Redis allowed commands work and `SET`/`DEL`/`FLUSHALL` are rejected
+- Elasticsearch uses `GET` only and does not follow cross-host redirects
+- URLs, API keys and passwords never appear in errors or audit logs
 
 Override the image with `PINHOLE_TEST_POSTGRES_IMAGE=postgres:17-alpine`.
 
@@ -149,9 +184,11 @@ Override the image with `PINHOLE_TEST_POSTGRES_IMAGE=postgres:17-alpine`.
 
 ```text
 cmd/pinhole/main.go       CLI entrypoint and output formatting
-internal/store            connection files, validation, gitignore helper
-internal/db               pool, read-only runner, limits, startup verification, redaction
-internal/guard            statement filter (convenience layer)
-internal/app              open/test/query/tables/describe/explain + audit
+internal/store            typed JSON connections + legacy .dsn, gitignore helper
+internal/db               PostgreSQL pool, read-only runner, limits, redaction
+internal/guard            SQL statement filter (convenience layer)
+internal/redisclient      allowlisted Redis read client
+internal/elastic          GET-only Elasticsearch client
+internal/app              open/test/dispatch + audit
 internal/ui               embedded credential editor
 ```
