@@ -108,22 +108,34 @@ func TestStandardConformingStrings(t *testing.T) {
 		`SELECT 'a;b'`,
 		`SELECT 'a\'`,                     // ordinary string: backslash is literal, quote closes
 		`SELECT E'\'; DELETE FROM t; --'`, // escape string: the whole tail is one string
+		`SELECT e'\'; DELETE FROM t; --'`, // lowercase prefix is an escape string too
 	}
 	for _, q := range ok {
 		if _, err := CheckQuery(q); err != nil {
 			t.Errorf("CheckQuery(%q) = %v, want ok", q, err)
 		}
 	}
-	bad := []string{
+	bad := []struct {
+		name  string
+		query string
+	}{
 		// With standard_conforming_strings, '\' is the string "\" and the
 		// semicolon opens a second statement; backslash must not hide it.
-		`SELECT '\'; DELETE FROM t; --'`,
+		{"backslash does not hide terminator", `SELECT '\'; DELETE FROM t; --'`},
+		// Only an E directly before the quote starts an escape string.
+		{"identifier adjacency is ordinary", `SELECT aE'\'; DELETE FROM t; --'`},
 	}
-	for _, q := range bad {
-		if _, err := CheckQuery(q); err == nil {
-			t.Errorf("CheckQuery(%q) = nil, want rejection", q)
-		} else if !errors.Is(err, ErrRejected) {
-			t.Errorf("CheckQuery(%q) error %v does not wrap ErrRejected", q, err)
+	for _, tc := range bad {
+		_, err := CheckQuery(tc.query)
+		if err == nil {
+			t.Errorf("%s: CheckQuery(%q) = nil, want rejection", tc.name, tc.query)
+			continue
+		}
+		if !errors.Is(err, ErrRejected) {
+			t.Errorf("%s: error %v does not wrap ErrRejected", tc.name, err)
+		}
+		if !strings.Contains(err.Error(), "multiple statements") {
+			t.Errorf("%s: error %v does not report multiple statements", tc.name, err)
 		}
 	}
 }

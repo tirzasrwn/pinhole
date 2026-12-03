@@ -273,8 +273,12 @@ func scan(sql string) (scanResult, error) {
 }
 
 // escapeString reports whether the quote at i opens an E'...' string, the only
-// single-quoted form where PostgreSQL honours backslash escapes. Ordinary
-// strings follow standard_conforming_strings=on, i.e. backslash is literal.
+// single-quoted form where a backslash escapes a quote. Ordinary strings follow
+// standard_conforming_strings=on, i.e. backslash is literal.
+//
+// U&'...' is deliberately scanned as an ordinary string: its backslash is the
+// Unicode escape character, never a quote delimiter, so a doubled quote still
+// closes it and statement boundaries stay correct.
 func escapeString(sql string, i int) bool {
 	return i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') &&
 		(i < 2 || !isWordPart(sql[i-2]))
