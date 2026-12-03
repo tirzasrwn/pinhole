@@ -83,7 +83,7 @@ func (s *Store) Read(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return string(b), nil
+	return strings.TrimSpace(string(b)), nil
 }
 
 // Write stores dsn atomically with 0600 permissions.

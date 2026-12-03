@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,15 +11,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"encoding/json"
-
 	"github.com/developer/pinhole/internal/app"
 	"github.com/developer/pinhole/internal/db"
 	"github.com/developer/pinhole/internal/store"
 	"github.com/developer/pinhole/internal/ui"
 )
-
-const version = "0.2.0"
 
 const usageText = `ph — read-only PostgreSQL bridge for AI agents.
 

@@ -1,7 +1,7 @@
 BINARY ?= bin/ph
 GO ?= go
 
-.PHONY: all build test test-integration lint fmt tidy docker clean
+.PHONY: all build test test-integration lint fmt tidy clean
 
 all: build
 
@@ -25,9 +25,6 @@ fmt:
 
 tidy:
 	$(GO) mod tidy
-
-docker:
-	docker build -t pinhole:dev .
 
 clean:
 	rm -rf bin

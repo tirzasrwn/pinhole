@@ -64,7 +64,11 @@ func startEnv(ctx context.Context, image string) (*testEnv, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { _ = ct.Terminate(context.Background()) }
+	dir := filepath.Join(os.TempDir(), fmt.Sprintf("ph-connections-%d", time.Now().UnixNano()))
+	cleanup := func() {
+		_ = ct.Terminate(context.Background())
+		_ = os.RemoveAll(dir)
+	}
 
 	adminDSN, err := ct.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
@@ -118,7 +122,6 @@ func startEnv(ctx context.Context, image string) (*testEnv, func(), error) {
 		v.User = url.UserPassword(user, pass)
 		return v.String()
 	}
-	dir := filepath.Join(os.TempDir(), fmt.Sprintf("ph-connections-%d", time.Now().UnixNano()))
 	st := store.New(dir)
 	for name, dsn := range map[string]string{
 		"ro":     swap("ai_readonly", readonlyPassword),

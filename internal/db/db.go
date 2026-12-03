@@ -148,6 +148,7 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return nil, ErrConnect
 	}
 	cfg.MaxConns = 4
+	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
 	cfg.ConnConfig.RuntimeParams["application_name"] = "pinhole"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

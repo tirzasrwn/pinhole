@@ -4,7 +4,6 @@
 package ui
 
 import (
-	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
@@ -154,7 +153,8 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		row := connectionRow{Name: name, DSN: dsn, Target: store.Target(dsn), Corrupt: store.Target(dsn) == ""}
+		target := store.Target(dsn)
+		row := connectionRow{Name: name, DSN: dsn, Target: target, Corrupt: target == ""}
 		if fi, err := os.Stat(mustPath(st, name)); err == nil {
 			row.ModTime = fi.ModTime()
 			row.Updated = relTime(fi.ModTime(), time.Now())
@@ -234,7 +234,7 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	if err := conn.Test(context.Background()); err != nil {
+	if err := conn.Test(r.Context()); err != nil {
 		writeJSON(w, http.StatusOK, testResponse{Error: err.Error()})
 		return
 	}

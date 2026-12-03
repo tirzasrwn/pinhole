@@ -114,4 +114,4 @@ The binary stays `ph`.
 - Integration (testcontainers): query/tables/describe/explain through the app,
   write/DDL/CTE-DML/multi-statement rejection, row and timeout limits, startup
   refusal for write roles, password never in errors or audit logs.
-- `make lint`, `make test`, `make test-integration`, `make build`, Docker build.
+- `make lint`, `make test`, `make test-integration`, `make build`.

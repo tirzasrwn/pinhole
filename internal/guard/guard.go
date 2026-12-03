@@ -1,9 +1,9 @@
 // Package guard is a lightweight, best-effort statement filter.
 //
 // SECURITY NOTE: this package is a CONVENIENCE layer only, NOT the security
-// boundary. The real boundary is the database role (see
-// sql/readonly-role.sql) plus the read-only transaction in internal/db. A
-// clever query must never be able to write even if this filter is bypassed.
+// boundary. The real boundary is the database role's SELECT-only grants plus
+// the read-only transaction in internal/db. A clever query must never be able
+// to write even if this filter is bypassed.
 package guard
 
 import (

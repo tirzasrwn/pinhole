@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,8 +119,4 @@ func TestPrintDescription(t *testing.T) {
 			t.Fatalf("table output missing %q: %s", want, out.String())
 		}
 	}
-}
-
-func TestMain(m *testing.M) {
-	os.Exit(m.Run())
 }
