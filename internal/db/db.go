@@ -125,7 +125,7 @@ func NewRedactor(dsn string) *Redactor {
 // Redact replaces every known secret in s with [REDACTED].
 func (r *Redactor) Redact(s string) string {
 	for _, secret := range r.secrets {
-		if len(secret) >= 3 {
+		if secret != "" {
 			s = strings.ReplaceAll(s, secret, "[REDACTED]")
 		}
 	}
@@ -229,6 +229,17 @@ func VerifyReadOnly(ctx context.Context, pool *pgxpool.Pool, red *Redactor) (str
 			WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
 			  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 			  AND has_table_privilege(c.oid, p.priv)
+			LIMIT 1`},
+		{"column write privilege", `
+			SELECT n.nspname || '.' || c.relname || '.' || a.attname || ':' || p.priv
+			FROM pg_attribute a
+			JOIN pg_class c ON c.oid = a.attrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('REFERENCES')) p(priv)
+			WHERE a.attnum > 0 AND NOT a.attisdropped
+			  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+			  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+			  AND has_column_privilege(c.oid, a.attnum, p.priv)
 			LIMIT 1`},
 		{"sequence write privilege", `
 			SELECT n.nspname || '.' || c.relname || ':' || p.priv
@@ -456,6 +467,11 @@ func (r *Runner) fetch(ctx context.Context, sqlText string, args []any, rowLimit
 				vals[i] = normalizeValue(vals[i], fds[i].DataTypeOID)
 			}
 		}
+		if valueTooLarge(vals, r.MaxResponseBytes) {
+			res.Truncated = true
+			res.TruncationReason = "response_size"
+			break
+		}
 		rowJSON, err := json.Marshal(vals)
 		if err != nil {
 			return nil, r.sanitize("encode row", err)
@@ -477,6 +493,24 @@ func (r *Runner) fetch(ctx context.Context, sqlText string, args []any, rowLimit
 
 func (r *Runner) sanitize(prefix string, err error) error {
 	return fmt.Errorf("%s: %s", prefix, r.Redactor.Redact(err.Error()))
+}
+
+// valueTooLarge reports whether any single string or byte value already exceeds
+// max, so fetch can reject it before json.Marshal encodes the whole row.
+func valueTooLarge(vals []any, max int) bool {
+	for _, v := range vals {
+		switch x := v.(type) {
+		case string:
+			if len(x) > max {
+				return true
+			}
+		case []byte:
+			if len(x) > max {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // normalizeValue makes common pgx decoded values JSON-friendly.
