@@ -79,7 +79,10 @@ func Open(ctx context.Context, st *store.Store, name string, log *slog.Logger) (
 		}
 		out.Redis = rc
 	case store.TypeElasticsearch:
-		ec, err := elastic.New(raw, c.APIKey)
+		ec, err := elastic.NewWithOptions(raw, elastic.Options{
+			APIKey:             c.APIKey,
+			InsecureSkipVerify: c.Insecure,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("connection %q: %w", name, err)
 		}

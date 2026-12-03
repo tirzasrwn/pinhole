@@ -69,6 +69,7 @@ type Connection struct {
 	TLS         bool   `json:"tls,omitempty"`
 	Scheme      string `json:"scheme,omitempty"`
 	APIKey      string `json:"api_key,omitempty"`
+	Insecure    bool   `json:"tls_skip_verify,omitempty"`
 	AllowUnsafe bool   `json:"allow_unsafe,omitempty"`
 }
 
@@ -467,6 +468,9 @@ func Validate(c Connection) error {
 	}
 	if c.APIKey != "" && c.Type != TypeElasticsearch {
 		return errors.New("API key is only valid for Elasticsearch")
+	}
+	if c.Insecure && c.Type != TypeElasticsearch {
+		return errors.New("TLS skip-verify is only valid for Elasticsearch")
 	}
 	if c.Mode != "" && c.Mode != ModeURL && c.Mode != ModeFields {
 		return errors.New("unknown connection mode")

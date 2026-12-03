@@ -161,6 +161,24 @@ func TestAPIKeyHeader(t *testing.T) {
 	}
 }
 
+func TestInsecureSkipVerify(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+
+	if err := newTestClient(t, srv.URL, "").Ping(context.Background()); err == nil {
+		t.Fatal("self-signed TLS accepted by default")
+	}
+	c, err := NewWithOptions(srv.URL, Options{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatalf("insecure Ping: %v", err)
+	}
+}
+
 func TestBasicAuthFromUserinfo(t *testing.T) {
 	var gotUser, gotPass string
 	var gotAuth bool

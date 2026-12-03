@@ -120,6 +120,11 @@ and friends before contacting the server, but the ACL is what protects you.
 `read`/`view_index_metadata`, no write or manage). `ph` only sends `GET`, but the
 role is the boundary.
 
+If the ES certificate is self-signed or only valid for `127.0.0.1`, prefer
+connecting to `127.0.0.1` or installing the CA. For local/dev only, the UI has
+a **skip TLS verify** checkbox (`"tls_skip_verify": true`) that disables
+certificate verification for that connection.
+
 
 ## Defense in depth
 

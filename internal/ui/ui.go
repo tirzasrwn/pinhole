@@ -129,6 +129,7 @@ type connectionRow struct {
 	TLS         bool
 	Scheme      string
 	APIKey      string
+	Insecure    bool
 	AllowUnsafe bool
 }
 
@@ -200,6 +201,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 			TLS:         conn.TLS,
 			Scheme:      conn.Scheme,
 			APIKey:      conn.APIKey,
+			Insecure:    conn.Insecure,
 			AllowUnsafe: conn.AllowUnsafe,
 			PortHint:    portHint(conn.Type),
 			Target:      store.Target(conn),
@@ -275,6 +277,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		TLS:         r.PostFormValue("tls") != "",
 		Scheme:      strings.TrimSpace(r.PostFormValue("scheme")),
 		APIKey:      strings.TrimSpace(r.PostFormValue("api_key")),
+		Insecure:    r.PostFormValue("tls_skip_verify") != "",
 		AllowUnsafe: r.PostFormValue("allow_unsafe") != "",
 	}
 	if err := store.Validate(conn); err != nil {

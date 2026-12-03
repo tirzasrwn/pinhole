@@ -292,6 +292,7 @@ func TestFieldsModeValidation(t *testing.T) {
 		{Type: TypeRedis, Mode: ModeFields, Host: "h", Database: "x"},
 		{Type: TypeElasticsearch, Mode: ModeFields, Host: "h", Scheme: "ftp"},
 		{Type: TypePostgres, Mode: ModeFields, Host: "h", APIKey: "k"},
+		{Type: TypePostgres, Mode: ModeFields, Host: "h", Insecure: true},
 		{Type: TypePostgres, Mode: "weird", URL: "postgres://u@h/db"},
 	}
 	for _, c := range bad {

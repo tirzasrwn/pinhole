@@ -138,7 +138,7 @@ func TestRedisEndToEnd(t *testing.T) {
 }
 
 func TestElasticEndToEnd(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("method = %s", r.Method)
 		}
@@ -148,7 +148,7 @@ func TestElasticEndToEnd(t *testing.T) {
 	defer srv.Close()
 	dir := filepath.Join(t.TempDir(), "connections")
 	if err := store.New(dir).Write("search", store.Connection{
-		Type: store.TypeElasticsearch, URL: srv.URL, APIKey: "key",
+		Type: store.TypeElasticsearch, URL: srv.URL, APIKey: "key", Insecure: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

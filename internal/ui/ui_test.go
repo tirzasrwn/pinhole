@@ -139,7 +139,7 @@ func TestSaveRedisAndElastic(t *testing.T) {
 		form              url.Values
 	}{
 		{"cache", "redis", "127.0.0.1:6379/0", url.Values{"name": {"cache"}, "type": {"redis"}, "url": {"redis://127.0.0.1:6379/0"}}},
-		{"search", "elasticsearch", "127.0.0.1:9200", url.Values{"name": {"search"}, "type": {"elasticsearch"}, "url": {"http://127.0.0.1:9200"}, "api_key": {"secret-key"}}},
+		{"search", "elasticsearch", "127.0.0.1:9200", url.Values{"name": {"search"}, "type": {"elasticsearch"}, "url": {"http://127.0.0.1:9200"}, "api_key": {"secret-key"}, "tls_skip_verify": {"on"}}},
 	}
 	for _, tc := range cases {
 		if rec := postForm(h, "/save?t=testtoken", tc.form); rec.Code != http.StatusSeeOther {

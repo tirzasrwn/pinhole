@@ -39,6 +39,9 @@
   <label class="fld" data-for="elasticsearch">API key
     <input class="cell-input" form="{{.FormID}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" placeholder="ES only">
   </label>
+  <label class="fld check unsafe" data-for="elasticsearch">skip TLS verify
+    <input form="{{.FormID}}" type="checkbox" name="tls_skip_verify" {{if .Insecure}}checked{{end}}>
+  </label>
   <label class="fld check unsafe" data-for="postgres">allow unsafe role
     <input form="{{.FormID}}" type="checkbox" name="allow_unsafe" {{if .AllowUnsafe}}checked{{end}}>
   </label>

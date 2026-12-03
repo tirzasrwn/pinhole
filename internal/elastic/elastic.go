@@ -4,6 +4,7 @@ package elastic
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,10 +33,21 @@ type Client struct {
 	hasBasic bool
 }
 
-// New builds a client for rawURL. Basic-auth userinfo in the URL is copied
-// into the client and stripped from the stored URL. A non-empty apiKey is sent
-// as an ApiKey Authorization header and takes precedence over userinfo.
+// Options configures the Elasticsearch client.
+type Options struct {
+	APIKey             string
+	InsecureSkipVerify bool
+}
+
+// New builds a client with only an optional API key.
 func New(rawURL, apiKey string) (*Client, error) {
+	return NewWithOptions(rawURL, Options{APIKey: apiKey})
+}
+
+// NewWithOptions builds a client for rawURL. Basic-auth userinfo in the URL is
+// copied into the client and stripped from the stored URL. A non-empty API key
+// is sent as an ApiKey Authorization header and takes precedence over userinfo.
+func NewWithOptions(rawURL string, opts Options) (*Client, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		// Do not wrap err: url.Error includes the raw URL, possibly with a password.
@@ -48,11 +60,17 @@ func New(rawURL, apiKey string) (*Client, error) {
 		return nil, fmt.Errorf("elasticsearch URL must include a host")
 	}
 
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if opts.InsecureSkipVerify {
+		// Explicit per-connection opt-in, surfaced in the UI as a warning.
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+	}
 	c := &Client{
 		base:   u,
-		apiKey: apiKey,
+		apiKey: opts.APIKey,
 		http: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
