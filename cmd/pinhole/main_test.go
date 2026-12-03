@@ -34,6 +34,9 @@ func TestHelp(t *testing.T) {
 	if !strings.Contains(out.String(), "ph query") {
 		t.Fatalf("stdout = %q", out.String())
 	}
+	if strings.Contains(out.String(), ".dsn") {
+		t.Fatalf("usage still mentions .dsn: %q", out.String())
+	}
 }
 
 func TestList(t *testing.T) {
@@ -123,6 +126,75 @@ func TestUnknownCommand(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "unknown command") {
 		t.Fatalf("stderr = %q", errb.String())
+	}
+}
+
+func TestSplitFlags(t *testing.T) {
+	bools := []string{"table"}
+	values := []string{"schema", "limit"}
+	cases := []struct {
+		name string
+		args []string
+		flag []string
+		rest []string
+	}{
+		{"flags after", []string{"foo", "--schema", "public"}, []string{"--schema", "public"}, []string{"foo"}},
+		{"flags before", []string{"--schema", "public", "foo"}, []string{"--schema", "public"}, []string{"foo"}},
+		{"mixed", []string{"--limit=5", "foo", "--table", "bar"}, []string{"--limit=5", "--table"}, []string{"foo", "bar"}},
+		{"single dash", []string{"foo", "-schema", "public", "-table"}, []string{"-schema", "public", "-table"}, []string{"foo"}},
+		{"unknown flag stays positional", []string{"foo", "--foo", "bar", "--table"}, []string{"--table"}, []string{"foo", "--foo", "bar"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotFlag, gotRest := splitFlags(tc.args, bools, values)
+			if strings.Join(gotFlag, "\x00") != strings.Join(tc.flag, "\x00") {
+				t.Fatalf("flagArgs = %q, want %q", gotFlag, tc.flag)
+			}
+			if strings.Join(gotRest, "\x00") != strings.Join(tc.rest, "\x00") {
+				t.Fatalf("positionals = %q, want %q", gotRest, tc.rest)
+			}
+		})
+	}
+}
+
+func TestTrailingFlagsReachConnectionOpen(t *testing.T) {
+	t.Setenv("PH_CONNECTIONS_DIR", filepath.Join(t.TempDir(), "connections"))
+	cases := [][]string{
+		{"tables", "missing", "--schema", "public"},
+		{"describe", "missing", "t", "--table"},
+		{"explain", "missing", "SELECT 1", "--table"},
+		{"query", "missing", "SELECT 1", "--limit", "5"},
+	}
+	for _, args := range cases {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb, testLog()); code != 1 {
+			t.Fatalf("%v exit = %d, want 1 (stderr %s)", args, code, errb.String())
+		}
+		if strings.Contains(errb.String(), "usage:") {
+			t.Fatalf("%v printed usage: %s", args, errb.String())
+		}
+	}
+}
+
+func TestListWarnsOnUnreadableConnection(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	t.Setenv("PH_CONNECTIONS_DIR", dir)
+	st := store.New(dir)
+	if err := st.Write("api", store.Connection{Type: store.TypePostgres, URL: "postgres://u:p@127.0.0.1:1/db"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken.json"), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"--list"}, &out, &errb, testLog()); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "api\tpostgres") {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if !strings.Contains(errb.String(), "broken") {
+		t.Fatalf("stderr = %q, want warning about broken", errb.String())
 	}
 }
 
