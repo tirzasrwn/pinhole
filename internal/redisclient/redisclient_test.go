@@ -1,8 +1,14 @@
 package redisclient
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +166,124 @@ func TestReplyCapEnforced(t *testing.T) {
 	if !strings.Contains(err.Error(), "reply exceeds") {
 		t.Fatalf("error = %v, want reply exceeds", err)
 	}
+}
+
+func TestLimitedConnStopsAtBudget(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+
+	budget := &replyBudget{}
+	budget.reset(16)
+	conn := &limitedConn{Conn: client, budget: budget}
+
+	payload := make([]byte, 64)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = server.Write(payload)
+	}()
+
+	got, err := io.ReadAll(conn)
+	if !errors.Is(err, errReplyTooLarge) {
+		t.Fatalf("err = %v, want errReplyTooLarge", err)
+	}
+	if len(got) > 16 {
+		t.Fatalf("read %d bytes, want at most 16", len(got))
+	}
+	_ = server.Close()
+	<-done
+}
+
+func TestOversizedWireReplyRejected(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	payloadSize := defaultMaxReplySize + 1<<20 // larger than the cap
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		for {
+			cmd, err := readRESPCommand(br)
+			if err != nil {
+				return
+			}
+			if len(cmd) > 0 && strings.EqualFold(cmd[0], "HELLO") {
+				// Force the RESP2 handshake path; no features needed here.
+				_, _ = io.WriteString(conn, "-ERR unknown command 'HELLO'\r\n")
+				continue
+			}
+			_, _ = fmt.Fprintf(conn, "$%d\r\n", payloadSize)
+			_, _ = conn.Write(make([]byte, payloadSize))
+			_, _ = io.WriteString(conn, "\r\n")
+			return
+		}
+	}()
+
+	c, err := New("redis://" + ln.Addr().String() + "?protocol=2&disable_identity=true")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	_, err = c.Do(context.Background(), "GET", "k")
+	if err == nil {
+		t.Fatal("want reply cap error")
+	}
+	if !strings.Contains(err.Error(), "reply exceeds") {
+		t.Fatalf("error = %v, want reply exceeds", err)
+	}
+	if remaining := c.budget.remaining.Load(); remaining > 0 {
+		t.Fatalf("read budget not exhausted (remaining %d); reply was likely materialized first", remaining)
+	}
+	_ = ln.Close()
+	<-serverDone
+}
+
+// readRESPCommand reads one RESP or inline command from r.
+func readRESPCommand(r *bufio.Reader) ([]string, error) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if !strings.HasPrefix(line, "*") {
+		return strings.Fields(line), nil
+	}
+	n, err := strconv.Atoi(line[1:])
+	if err != nil {
+		return nil, err
+	}
+	args := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		header = strings.TrimRight(header, "\r\n")
+		if !strings.HasPrefix(header, "$") {
+			return nil, fmt.Errorf("unexpected RESP header %q", header)
+		}
+		size, err := strconv.Atoi(header[1:])
+		if err != nil {
+			return nil, err
+		}
+		buf := make([]byte, size+2)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		args = append(args, string(buf[:size]))
+	}
+	return args, nil
 }
 
 func TestNewConfiguresTimeoutsWithoutConnecting(t *testing.T) {
