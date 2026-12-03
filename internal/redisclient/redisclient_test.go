@@ -196,38 +196,26 @@ func TestLimitedConnStopsAtBudget(t *testing.T) {
 }
 
 func TestOversizedWireReplyRejected(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close()
-
-	payloadSize := defaultMaxReplySize + 1<<20 // larger than the cap
-	serverDone := make(chan struct{})
-	go func() {
-		defer close(serverDone)
-		conn, err := ln.Accept()
-		if err != nil {
-			return
+	payloadSize := 2*defaultMaxReplySize + replyFramingSlack + 1<<20 // over the wire budget
+	ln, done := serveOneReply(t, func(conn net.Conn) error {
+		if _, err := fmt.Fprintf(conn, "$%d\r\n", payloadSize); err != nil {
+			return err
 		}
-		defer conn.Close()
-		br := bufio.NewReader(conn)
-		for {
-			cmd, err := readRESPCommand(br)
+		chunk := make([]byte, 64<<10)
+		for left := payloadSize; left > 0; {
+			size := len(chunk)
+			if left < size {
+				size = left
+			}
+			n, err := conn.Write(chunk[:size])
+			left -= n
 			if err != nil {
-				return
+				return err
 			}
-			if len(cmd) > 0 && strings.EqualFold(cmd[0], "HELLO") {
-				// Force the RESP2 handshake path; no features needed here.
-				_, _ = io.WriteString(conn, "-ERR unknown command 'HELLO'\r\n")
-				continue
-			}
-			_, _ = fmt.Fprintf(conn, "$%d\r\n", payloadSize)
-			_, _ = conn.Write(make([]byte, payloadSize))
-			_, _ = io.WriteString(conn, "\r\n")
-			return
 		}
-	}()
+		_, err := io.WriteString(conn, "\r\n")
+		return err
+	})
 
 	c, err := New("redis://" + ln.Addr().String() + "?protocol=2&disable_identity=true")
 	if err != nil {
@@ -246,7 +234,83 @@ func TestOversizedWireReplyRejected(t *testing.T) {
 		t.Fatalf("read budget not exhausted (remaining %d); reply was likely materialized first", remaining)
 	}
 	_ = ln.Close()
-	<-serverDone
+	<-done
+}
+
+// TestSmallJSONReplyWithWorstCaseFramingSucceeds pins the read cap to the JSON
+// cap: an array of empty strings is 6*N wire bytes but only 3*N JSON bytes, so
+// 64 KiB of slack would falsely reject a reply that json.Marshal accepts.
+func TestSmallJSONReplyWithWorstCaseFramingSucceeds(t *testing.T) {
+	n := (defaultMaxReplySize - 1) / 3 // JSON is 3*n+1 bytes, just under the cap
+	ln, done := serveOneReply(t, func(conn net.Conn) error {
+		w := bufio.NewWriterSize(conn, 64<<10)
+		if _, err := fmt.Fprintf(w, "*%d\r\n", n); err != nil {
+			return err
+		}
+		for i := 0; i < n; i++ {
+			if _, err := io.WriteString(w, "$0\r\n\r\n"); err != nil {
+				return err
+			}
+		}
+		return w.Flush()
+	})
+
+	c, err := New("redis://" + ln.Addr().String() + "?protocol=2&disable_identity=true")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	res, err := c.Do(context.Background(), "LRANGE", "k", "0", "-1")
+	if err != nil {
+		t.Fatalf("valid reply rejected: %v", err)
+	}
+	list, ok := res.Reply.([]any)
+	if !ok || len(list) != n {
+		t.Fatalf("reply = %T len %d, want []any len %d", res.Reply, len(list), n)
+	}
+	<-done
+}
+
+// serveOneReply runs a tiny Redis-shaped server that answers the handshake and
+// then calls reply for the first data command.
+func serveOneReply(t *testing.T, reply func(net.Conn) error) (net.Listener, <-chan struct{}) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		for {
+			cmd, err := readRESPCommand(br)
+			if err != nil {
+				return
+			}
+			if len(cmd) == 0 {
+				continue
+			}
+			switch {
+			case strings.EqualFold(cmd[0], "HELLO"):
+				// Force the RESP2 handshake path; no features needed here.
+				_, _ = io.WriteString(conn, "-ERR unknown command 'HELLO'\r\n")
+			case strings.EqualFold(cmd[0], "CLIENT"), strings.EqualFold(cmd[0], "SELECT"):
+				_, _ = io.WriteString(conn, "+OK\r\n")
+			default:
+				_ = reply(conn)
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln, done
 }
 
 // readRESPCommand reads one RESP or inline command from r.

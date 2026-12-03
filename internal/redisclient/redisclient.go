@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 const (
 	dialTimeout         = 15 * time.Second
 	defaultMaxReplySize = 5 << 20
-	// replyFramingSlack covers RESP headers and escapes so the read cap does
-	// not reject a reply that the JSON size cap would still accept.
+	// replyFramingSlack covers the RESP array header and other small framing
+	// that sits outside the per-element worst case.
 	replyFramingSlack = 64 << 10
 )
 
@@ -49,11 +50,12 @@ type Client struct {
 	rdb           *redis.Client
 	maxReplyBytes int
 	budget        *replyBudget
+	mu            sync.Mutex
 }
 
 // replyBudget is the remaining wire bytes allowed for the current command.
-// The CLI runs one command per process, so a single budget shared by every
-// pooled connection is enough; it is reset before each command.
+// One budget is shared by the client's pooled connections; Do holds mu, so
+// only one command can consume it at a time.
 type replyBudget struct {
 	remaining atomic.Int64
 }
@@ -140,12 +142,17 @@ func New(rawURL string) (*Client, error) {
 	return c, nil
 }
 
-// replyReadLimit is the wire-byte budget for one reply.
+// replyReadLimit is the wire-byte budget for one reply. Worst-case RESP
+// framing for small elements doubles the JSON size (an array of N empty
+// strings is 6*N wire bytes but 3*N JSON bytes), so the budget is 2x the JSON
+// cap plus a small header allowance. A non-positive maxReplyBytes (only
+// reachable from tests) is treated as a zero-byte cap.
 func (c *Client) replyReadLimit() int64 {
-	if c.maxReplyBytes <= 0 {
-		return replyFramingSlack
+	maxBytes := int64(c.maxReplyBytes)
+	if maxBytes < 0 {
+		maxBytes = 0
 	}
-	return int64(c.maxReplyBytes) + replyFramingSlack
+	return 2*maxBytes + replyFramingSlack
 }
 
 // Close releases the client's connections.
@@ -156,6 +163,9 @@ func (c *Client) Close() error {
 // Do runs an allowlisted read-only command. Rejected commands never reach the
 // server. Errors name only the command, never the URL or credentials.
 func (c *Client) Do(ctx context.Context, command string, args ...string) (*Result, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	command = strings.ToUpper(strings.TrimSpace(command))
 	if command == "" {
 		return nil, errors.New("redisclient: empty command")
