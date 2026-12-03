@@ -1,13 +1,23 @@
 BINARY ?= bin/ph
 GO ?= go
+PREFIX ?= $(HOME)/.local
+SKILL_DIR ?= $(HOME)/.config/opencode/skills/pinhole
 
-.PHONY: all build test test-integration lint fmt tidy clean
+.PHONY: all build install uninstall test test-integration lint fmt tidy clean
 
 all: build
 
 build:
 	@mkdir -p $(dir $(BINARY))
 	CGO_ENABLED=0 $(GO) build -trimpath -o $(BINARY) ./cmd/pinhole
+
+install: build
+	install -Dm755 $(BINARY) $(DESTDIR)$(PREFIX)/bin/ph
+	install -Dm644 SKILL.md $(DESTDIR)$(SKILL_DIR)/SKILL.md
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/ph
+	rm -f $(DESTDIR)$(SKILL_DIR)/SKILL.md
 
 test:
 	$(GO) test ./...

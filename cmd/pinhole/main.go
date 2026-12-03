@@ -18,7 +18,7 @@ import (
 	"github.com/developer/pinhole/internal/ui"
 )
 
-const usageText = `ph — read-only PostgreSQL bridge for AI agents.
+const usageText = `ph — read-only data bridge for AI agents (PostgreSQL, Redis, Elasticsearch).
 
 Usage:
   ph --list
