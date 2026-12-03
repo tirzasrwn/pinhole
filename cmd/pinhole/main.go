@@ -38,7 +38,7 @@ Usage:
 
   ph ui [--addr 127.0.0.1:0] [--no-open]
 
-Credentials live in connections/<name>.dsn (or $PH_CONNECTIONS_DIR).
+Credentials live in connections/<name>.json (or $PH_CONNECTIONS_DIR).
 Run "ph ui" once to add them. The AI never needs to read that directory.
 
 Examples:
@@ -112,6 +112,7 @@ func listConnections(stdout, stderr io.Writer) int {
 	for _, name := range names {
 		c, err := st.Read(name)
 		if err != nil {
+			fmt.Fprintf(stderr, "ph: warning: skipping %s: %v\n", name, err)
 			continue
 		}
 		fmt.Fprintf(stdout, "%s\t%s\n", name, c.Type)
@@ -124,10 +125,10 @@ func cmdQuery(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs.SetOutput(stderr)
 	limit := fs.Int("limit", 0, "maximum rows (default 200, hard cap 1000)")
 	table := fs.Bool("table", false, "render a human table instead of JSON")
-	if err := fs.Parse(args); err != nil {
+	flagArgs, rest := splitFlags(args, []string{"table"}, []string{"limit"})
+	if err := fs.Parse(flagArgs); err != nil {
 		return parseCode(err)
 	}
-	rest := fs.Args()
 	if len(rest) < 2 {
 		fmt.Fprintln(stderr, "usage: ph query <connection> <sql>")
 		return 2
@@ -148,10 +149,10 @@ func cmdTables(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 	schema := fs.String("schema", "", "schema filter (omit for all non-system schemas)")
 	limit := fs.Int("limit", 0, "maximum rows (default 200, hard cap 1000)")
 	table := fs.Bool("table", false, "render a human table instead of JSON")
-	if err := fs.Parse(args); err != nil {
+	flagArgs, rest := splitFlags(args, []string{"table"}, []string{"schema", "limit"})
+	if err := fs.Parse(flagArgs); err != nil {
 		return parseCode(err)
 	}
-	rest := fs.Args()
 	if len(rest) != 1 {
 		fmt.Fprintln(stderr, "usage: ph tables <connection> [--schema S]")
 		return 2
@@ -170,10 +171,10 @@ func cmdDescribe(args []string, stdout, stderr io.Writer, log *slog.Logger) int 
 	fs.SetOutput(stderr)
 	schema := fs.String("schema", "public", "schema name")
 	table := fs.Bool("table", false, "render a human table instead of JSON")
-	if err := fs.Parse(args); err != nil {
+	flagArgs, rest := splitFlags(args, []string{"table"}, []string{"schema"})
+	if err := fs.Parse(flagArgs); err != nil {
 		return parseCode(err)
 	}
-	rest := fs.Args()
 	if len(rest) != 2 {
 		fmt.Fprintln(stderr, "usage: ph describe <connection> [schema.]table")
 		return 2
@@ -192,10 +193,10 @@ func cmdExplain(args []string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	table := fs.Bool("table", false, "render a human table instead of JSON")
-	if err := fs.Parse(args); err != nil {
+	flagArgs, rest := splitFlags(args, []string{"table"}, nil)
+	if err := fs.Parse(flagArgs); err != nil {
 		return parseCode(err)
 	}
-	rest := fs.Args()
 	if len(rest) < 2 {
 		fmt.Fprintln(stderr, "usage: ph explain <connection> <sql>")
 		return 2
@@ -370,6 +371,41 @@ func parseCode(err error) int {
 func fail(stderr io.Writer, err error) int {
 	fmt.Fprintln(stderr, "ph:", err)
 	return 1
+}
+
+// splitFlags pulls known flags out of any position, so documented trailing
+// flags work even though flag.FlagSet.Parse stops at the first positional.
+// Unknown tokens stay positional; the SQL text is never rewritten.
+func splitFlags(args, bools, values []string) (flagArgs, rest []string) {
+	match := func(arg string, names []string) (prefix string, inline bool, ok bool) {
+		for _, name := range names {
+			for _, p := range []string{"--" + name, "-" + name} {
+				if arg == p {
+					return p, false, true
+				}
+				if strings.HasPrefix(arg, p+"=") {
+					return p, true, true
+				}
+			}
+		}
+		return "", false, false
+	}
+	for i := 0; i < len(args); i++ {
+		if _, _, ok := match(args[i], bools); ok {
+			flagArgs = append(flagArgs, args[i])
+			continue
+		}
+		if _, inline, ok := match(args[i], values); ok {
+			flagArgs = append(flagArgs, args[i])
+			if !inline && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+			continue
+		}
+		rest = append(rest, args[i])
+	}
+	return flagArgs, rest
 }
 
 func splitRelation(name, schema string) (string, string) {
