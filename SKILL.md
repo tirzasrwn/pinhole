@@ -21,8 +21,9 @@ key.
    `SET`/`DEL`/`FLUSHALL`, `POST`/`PUT`/`DELETE`, or transaction control.
 3. **Do not try to bypass the guard.** Multi-statement SQL, CTE-DML, dangerous
    functions and Redis admin commands are rejected on purpose.
-4. If no connection exists, ask the human to run `ph ui` and add one. Do not
-   create or edit files in `connections/` yourself.
+4. If no connection exists, ask the human to run `ph ui` and add one (the UI
+   accepts a URL/DSN or host/port/user/password fields). Do not create or edit
+   files in `connections/` yourself.
 
 ## Workflow
 

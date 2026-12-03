@@ -95,13 +95,37 @@ func TestSaveAndDelete(t *testing.T) {
 		t.Fatalf("save status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	if got, err := store.New(s.dir).Read("api"); err != nil || got.URL != "postgres://u@h:5432/db" {
-		t.Fatalf("stored = %q, %v", got, err)
+		t.Fatalf("stored = %+v, %v", got, err)
 	}
 	if rec := postForm(h, "/delete?t=testtoken", url.Values{"name": {"api"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("delete status = %d", rec.Code)
 	}
 	if names, _ := store.New(s.dir).List(); len(names) != 0 {
 		t.Fatalf("not deleted: %v", names)
+	}
+}
+
+func TestSaveFieldsMode(t *testing.T) {
+	s, h := newTestServer(t)
+	rec := postForm(h, "/save?t=testtoken", url.Values{
+		"name": {"pg"}, "type": {"postgres"}, "mode": {"fields"},
+		"host": {"db.example"}, "port": {"5432"}, "user": {"alice"},
+		"password": {"super-secret"}, "database": {"app"}, "sslmode": {"require"},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got, err := store.New(s.dir).Read("pg")
+	if err != nil || got.Mode != store.ModeFields || got.Host != "db.example" || got.Port != 5432 {
+		t.Fatalf("read = %+v, %v", got, err)
+	}
+	if raw, err := store.EffectiveURL(got); err != nil || !strings.Contains(raw, "alice") || !strings.Contains(raw, "sslmode=require") {
+		t.Fatalf("effective URL = %q, %v", raw, err)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?t=testtoken", nil))
+	if !strings.Contains(rec.Body.String(), `name="host"`) || !strings.Contains(rec.Body.String(), "alice@db.example:5432/app") {
+		t.Fatal("page missing field editor or target")
 	}
 }
 

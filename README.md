@@ -56,20 +56,29 @@ ph ui [--addr 127.0.0.1:0] [--no-open]
 Connections live in `./connections/<name>.json` (override with
 `PH_CONNECTIONS_DIR`):
 
+Each file can hold a URL/DSN or individual fields:
+
 ```json
 {"type":"postgres","url":"postgres://ai_readonly:...@db.example:5432/app?sslmode=require"}
 {"type":"redis","url":"redis://ai_readonly:...@redis.example:6379/0"}
 {"type":"elasticsearch","url":"https://elastic.example:9200","api_key":"..."}
+
+{"type":"postgres","mode":"fields","host":"db.example","port":5432,"user":"ai_readonly","password":"...","database":"app","sslmode":"require"}
+{"type":"redis","mode":"fields","host":"redis.example","port":6379,"password":"...","database":"0","tls":false}
+{"type":"elasticsearch","mode":"fields","scheme":"https","host":"elastic.example","port":9200","user":"elastic","password":"...","api_key":"..."}
 ```
 
-A legacy `connections/<name>.dsn` is still read as a PostgreSQL connection; the
-UI writes JSON and removes the legacy file.
+`mode` may be `url` or `fields`; when omitted, a non-empty `url` means URL mode
+(backward compatible). A legacy `connections/<name>.dsn` is still read as a
+PostgreSQL connection; the UI writes JSON and removes the legacy file.
 
-`ph ui` opens a loopback-only editor with a type selector, a URL/DSN field and
-an Elasticsearch API-key field. It can add, edit, test and delete connections.
-The directory is created `0700`, files are written atomically with `0600`, and
-the UI warns when the directory is not gitignored, with a button to add
-`connections/` to the top-level `.gitignore`.
+`ph ui` is a loopback-only editor. Each connection has a type selector and an
+input-mode switch: **URL / DSN** (one textarea) or **fields** (host, port, user,
+password, database, sslmode; Redis database/TLS; Elasticsearch scheme/API key).
+It can add, edit, test and delete connections. The directory is created `0700`,
+files are written atomically with `0600`, and the UI warns when the directory is
+not gitignored, with a button to add `connections/` to the top-level
+`.gitignore`.
 
 Credentials are plaintext, like `portlog`'s stored curls. Anyone who can read
 the file can connect. Use disk encryption, a dedicated OS account, or a secret

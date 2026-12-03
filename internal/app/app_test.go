@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -107,9 +109,14 @@ func TestOpenRedisAndElastic(t *testing.T) {
 func TestRedisEndToEnd(t *testing.T) {
 	mr := miniredis.RunT(t)
 	mr.Set("user:1", "alice")
+	host, portText, err := net.SplitHostPort(mr.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(portText)
 	dir := filepath.Join(t.TempDir(), "connections")
 	if err := store.New(dir).Write("cache", store.Connection{
-		Type: store.TypeRedis, URL: "redis://" + mr.Addr() + "/0",
+		Type: store.TypeRedis, Mode: store.ModeFields, Host: host, Port: port, Database: "0",
 	}); err != nil {
 		t.Fatal(err)
 	}

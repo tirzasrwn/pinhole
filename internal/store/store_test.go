@@ -19,6 +19,7 @@ func TestJSONRoundTripListDelete(t *testing.T) {
 	}
 	want := Connection{
 		Type: TypePostgres,
+		Mode: ModeURL,
 		URL:  "postgres://ai_readonly:secret@db.example:5432/app?sslmode=disable",
 	}
 	if err := s.Write("api", want); err != nil {
@@ -35,7 +36,7 @@ func TestJSONRoundTripListDelete(t *testing.T) {
 		t.Fatalf("List = %v", names)
 	}
 
-	over := Connection{Type: TypeRedis, URL: "redis://cache:6379/0"}
+	over := Connection{Type: TypeRedis, Mode: ModeURL, URL: "redis://cache:6379/0"}
 	if err := s.Write("api", over); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestJSONRoundTripListDelete(t *testing.T) {
 func TestJSONContentsAndPermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "connections")
 	s := New(dir)
-	c := Connection{Type: TypeElasticsearch, URL: "https://es.example:9200", APIKey: "s3cret"}
+	c := Connection{Type: TypeElasticsearch, Mode: ModeURL, URL: "https://es.example:9200", APIKey: "s3cret"}
 	if err := s.Write("logs", c); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestLegacyDSNReadAndJSONWins(t *testing.T) {
 	}
 
 	// Both present: .json wins.
-	both := Connection{Type: TypeRedis, URL: "redis://cache:6379/0"}
+	both := Connection{Type: TypeRedis, Mode: ModeURL, URL: "redis://cache:6379/0"}
 	if err := os.WriteFile(filepath.Join(dir, "both.dsn"), []byte("postgres://legacy@h/db"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestWriteJSONRemovesLegacyDSN(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(dir)
-	c := Connection{Type: TypePostgres, URL: "postgres://new@h:5432/db"}
+	c := Connection{Type: TypePostgres, Mode: ModeURL, URL: "postgres://new@h:5432/db"}
 	if err := s.Write("old", c); err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +239,65 @@ func TestTargetHidesSecrets(t *testing.T) {
 
 	if got := Target(Connection{Type: TypeRedis, URL: "not a url"}); got != "" {
 		t.Fatalf("invalid target = %q", got)
+	}
+}
+
+func TestFieldsModeComposesURLs(t *testing.T) {
+	pg := Connection{
+		Type: TypePostgres, Mode: ModeFields, Host: "db.example", Port: 5432,
+		User: "alice", Password: "super-secret", Database: "app", SSLMode: "require",
+	}
+	raw, err := EffectiveURL(pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, "postgres://") || !strings.Contains(raw, "sslmode=require") {
+		t.Fatalf("postgres URL = %q", raw)
+	}
+	got := Target(pg)
+	if strings.Contains(got, "super-secret") || !strings.Contains(got, "alice@db.example:5432/app") {
+		t.Fatalf("target = %q", got)
+	}
+
+	redis := Connection{
+		Type: TypeRedis, Mode: ModeFields, Host: "cache.example",
+		Password: "redis-secret", Database: "2", TLS: true,
+	}
+	raw, err = EffectiveURL(redis)
+	if err != nil || !strings.HasPrefix(raw, "rediss://") || !strings.HasSuffix(raw, "/2") {
+		t.Fatalf("redis URL = %q, %v", raw, err)
+	}
+	if got := Target(redis); strings.Contains(got, "redis-secret") || !strings.Contains(got, "cache.example:6379/2") {
+		t.Fatalf("redis target = %q", got)
+	}
+
+	es := Connection{
+		Type: TypeElasticsearch, Mode: ModeFields, Scheme: "https", Host: "es.example",
+		Port: 9200, User: "elastic", Password: "es-secret", APIKey: "api-secret",
+	}
+	raw, err = EffectiveURL(es)
+	if err != nil || !strings.HasPrefix(raw, "https://elastic:") {
+		t.Fatalf("es URL = %q, %v", raw, err)
+	}
+	if got := Target(es); strings.Contains(got, "es-secret") || strings.Contains(got, "api-secret") {
+		t.Fatalf("es target leaked: %q", got)
+	}
+}
+
+func TestFieldsModeValidation(t *testing.T) {
+	bad := []Connection{
+		{Type: TypePostgres, Mode: ModeFields},
+		{Type: TypePostgres, Mode: ModeFields, Host: "h", Port: -1},
+		{Type: TypePostgres, Mode: ModeFields, Host: "h", SSLMode: "nope"},
+		{Type: TypeRedis, Mode: ModeFields, Host: "h", Database: "x"},
+		{Type: TypeElasticsearch, Mode: ModeFields, Host: "h", Scheme: "ftp"},
+		{Type: TypePostgres, Mode: ModeFields, Host: "h", APIKey: "k"},
+		{Type: TypePostgres, Mode: "weird", URL: "postgres://u@h/db"},
+	}
+	for _, c := range bad {
+		if err := Validate(c); err == nil {
+			t.Errorf("Validate(%+v) accepted", c)
+		}
 	}
 }
 

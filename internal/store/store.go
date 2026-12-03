@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,17 +33,37 @@ var nameRE = regexp.MustCompile(namePattern)
 // Type is a supported connection kind.
 type Type string
 
+// Mode selects how a connection is described: a raw URL/DSN, or individual
+// fields composed into one.
+type Mode string
+
+const (
+	ModeURL    Mode = "url"
+	ModeFields Mode = "fields"
+)
+
 const (
 	TypePostgres      Type = "postgres"
 	TypeRedis         Type = "redis"
 	TypeElasticsearch Type = "elasticsearch"
 )
 
-// Connection is one stored target.
+// Connection is one stored target. ModeURL uses URL; ModeFields uses the
+// individual fields. Password and APIKey are secrets and never rendered by
+// Target.
 type Connection struct {
-	Type   Type   `json:"type"`
-	URL    string `json:"url"`
-	APIKey string `json:"api_key,omitempty"`
+	Type     Type   `json:"type"`
+	Mode     Mode   `json:"mode,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+	Database string `json:"database,omitempty"`
+	SSLMode  string `json:"sslmode,omitempty"`
+	TLS      bool   `json:"tls,omitempty"`
+	Scheme   string `json:"scheme,omitempty"`
+	APIKey   string `json:"api_key,omitempty"`
 }
 
 // Store is one directory of <name>.json connection files.
@@ -120,6 +142,7 @@ func (s *Store) Read(name string) (Connection, error) {
 		if err := json.Unmarshal(b, &c); err != nil {
 			return Connection{}, fmt.Errorf("invalid connection file %q", name)
 		}
+		c.Mode = modeOf(c)
 		return c, nil
 	}
 	if !os.IsNotExist(err) {
@@ -129,7 +152,7 @@ func (s *Store) Read(name string) (Connection, error) {
 	if err != nil {
 		return Connection{}, err
 	}
-	return Connection{Type: TypePostgres, URL: strings.TrimSpace(string(b))}, nil
+	return Connection{Type: TypePostgres, Mode: ModeURL, URL: strings.TrimSpace(string(b))}, nil
 }
 
 // Write stores c atomically with 0600 permissions and removes any legacy DSN.
@@ -141,6 +164,7 @@ func (s *Store) Write(name string, c Connection) error {
 	if err := Validate(c); err != nil {
 		return err
 	}
+	c.Mode = modeOf(c)
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -197,6 +221,109 @@ func (s *Store) Delete(name string) error {
 	return nil
 }
 
+// EffectiveURL returns the URL the engine client should use. Fields mode is
+// composed into a URL; password/API key are never part of error text.
+func EffectiveURL(c Connection) (string, error) {
+	switch modeOf(c) {
+	case ModeURL:
+		raw := strings.TrimSpace(c.URL)
+		if raw == "" {
+			return "", errors.New("URL is empty")
+		}
+		return raw, nil
+	case ModeFields:
+		return composeURL(c)
+	default:
+		return "", errors.New("unknown connection mode")
+	}
+}
+
+func modeOf(c Connection) Mode {
+	if c.Mode == ModeURL || c.Mode == ModeFields {
+		return c.Mode
+	}
+	if strings.TrimSpace(c.URL) != "" {
+		return ModeURL
+	}
+	if strings.TrimSpace(c.Host) != "" {
+		return ModeFields
+	}
+	return ModeURL
+}
+
+func defaultPort(t Type) int {
+	switch t {
+	case TypePostgres:
+		return 5432
+	case TypeRedis:
+		return 6379
+	case TypeElasticsearch:
+		return 9200
+	default:
+		return 0
+	}
+}
+
+func composeURL(c Connection) (string, error) {
+	host := strings.TrimSpace(c.Host)
+	if host == "" {
+		return "", errors.New("host is required")
+	}
+	port := c.Port
+	if port == 0 {
+		port = defaultPort(c.Type)
+	}
+	if port < 1 || port > 65535 {
+		return "", errors.New("port must be between 1 and 65535")
+	}
+	hostport := net.JoinHostPort(host, strconv.Itoa(port))
+
+	switch c.Type {
+	case TypePostgres:
+		u := &url.URL{Scheme: "postgres", Host: hostport}
+		if c.Database != "" {
+			u.Path = "/" + c.Database
+		}
+		if c.User != "" || c.Password != "" {
+			u.User = url.UserPassword(c.User, c.Password)
+		}
+		q := u.Query()
+		if c.SSLMode != "" {
+			q.Set("sslmode", c.SSLMode)
+		}
+		u.RawQuery = q.Encode()
+		return u.String(), nil
+	case TypeRedis:
+		scheme := "redis"
+		if c.TLS {
+			scheme = "rediss"
+		}
+		u := &url.URL{Scheme: scheme, Host: hostport}
+		if c.Database != "" {
+			u.Path = "/" + c.Database
+		}
+		if c.User != "" || c.Password != "" {
+			u.User = url.UserPassword(c.User, c.Password)
+		}
+		return u.String(), nil
+	case TypeElasticsearch:
+		scheme := strings.ToLower(strings.TrimSpace(c.Scheme))
+		if scheme == "" {
+			scheme = "https"
+		}
+		if scheme != "http" && scheme != "https" {
+			return "", errors.New("Elasticsearch scheme must be http or https")
+		}
+		u := &url.URL{Scheme: scheme, Host: hostport}
+		if c.User != "" || c.Password != "" {
+			u.User = url.UserPassword(c.User, c.Password)
+		}
+		return u.String(), nil
+	default:
+		return "", errors.New("unknown connection type")
+	}
+}
+
 // Validate checks a connection without connecting. Errors are deliberately
 // generic so an invalid credential can never be echoed back.
 func Validate(c Connection) error {
@@ -205,28 +332,62 @@ func Validate(c Connection) error {
 	default:
 		return errors.New("unknown connection type")
 	}
-	raw := strings.TrimSpace(c.URL)
-	if raw == "" {
-		return errors.New("URL is empty")
-	}
 	if c.APIKey != "" && c.Type != TypeElasticsearch {
 		return errors.New("API key is only valid for Elasticsearch")
 	}
-	switch c.Type {
-	case TypePostgres:
-		if _, err := pgxpool.ParseConfig(raw); err != nil {
-			return errors.New("invalid PostgreSQL URL")
+	if c.Mode != "" && c.Mode != ModeURL && c.Mode != ModeFields {
+		return errors.New("unknown connection mode")
+	}
+	switch modeOf(c) {
+	case ModeURL:
+		raw := strings.TrimSpace(c.URL)
+		if raw == "" {
+			return errors.New("URL is empty")
 		}
-	case TypeRedis:
-		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
-			return errors.New("invalid Redis URL")
+		switch c.Type {
+		case TypePostgres:
+			if _, err := pgxpool.ParseConfig(raw); err != nil {
+				return errors.New("invalid PostgreSQL URL")
+			}
+		case TypeRedis:
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+				return errors.New("invalid Redis URL")
+			}
+		case TypeElasticsearch:
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return errors.New("invalid Elasticsearch URL")
+			}
 		}
-	case TypeElasticsearch:
-		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("invalid Elasticsearch URL")
+	case ModeFields:
+		if strings.TrimSpace(c.Host) == "" {
+			return errors.New("host is required")
 		}
+		if c.Port < 0 || c.Port > 65535 {
+			return errors.New("port must be between 1 and 65535")
+		}
+		if c.Type == TypePostgres {
+			switch c.SSLMode {
+			case "", "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
+			default:
+				return errors.New("invalid sslmode")
+			}
+		}
+		if c.Type == TypeRedis && c.Database != "" {
+			n, err := strconv.Atoi(c.Database)
+			if err != nil || n < 0 {
+				return errors.New("Redis database must be a non-negative number")
+			}
+		}
+		if c.Type == TypeElasticsearch && c.Scheme != "" {
+			s := strings.ToLower(c.Scheme)
+			if s != "http" && s != "https" {
+				return errors.New("Elasticsearch scheme must be http or https")
+			}
+		}
+	default:
+		return errors.New("unknown connection mode")
 	}
 	return nil
 }
@@ -234,7 +395,13 @@ func Validate(c Connection) error {
 // Target renders user@host:port/database from a connection, never the password
 // or API key. Invalid connections return "".
 func Target(c Connection) string {
-	raw := strings.TrimSpace(c.URL)
+	if err := Validate(c); err != nil {
+		return ""
+	}
+	raw, err := EffectiveURL(c)
+	if err != nil {
+		return ""
+	}
 	switch c.Type {
 	case TypePostgres:
 		cfg, err := pgxpool.ParseConfig(raw)
@@ -252,9 +419,6 @@ func Target(c Connection) string {
 		}
 		return target
 	case TypeRedis, TypeElasticsearch:
-		if err := Validate(c); err != nil {
-			return ""
-		}
 		u, err := url.Parse(raw)
 		if err != nil {
 			return ""

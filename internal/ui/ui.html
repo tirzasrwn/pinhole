@@ -1,4 +1,46 @@
-{{define "page"}}<!doctype html>
+{{define "fields"}}
+<div class="urlwrap">
+  <textarea class="cell-dsn" form="{{.FormID}}" name="url" spellcheck="false" rows="2" aria-label="URL or DSN">{{.URL}}</textarea>
+</div>
+<div class="fieldswrap">
+  <label class="fld" data-for="postgres redis elasticsearch">host
+    <input class="cell-input" form="{{.FormID}}" type="text" name="host" value="{{.Host}}" placeholder="host" autocomplete="off" spellcheck="false">
+  </label>
+  <label class="fld" data-for="postgres redis elasticsearch">port
+    <input class="cell-input" form="{{.FormID}}" type="number" name="port" value="{{.Port}}" placeholder="{{.PortHint}}" min="1" max="65535">
+  </label>
+  <label class="fld" data-for="postgres redis elasticsearch">user
+    <input class="cell-input" form="{{.FormID}}" type="text" name="user" value="{{.User}}" placeholder="user" autocomplete="off" spellcheck="false">
+  </label>
+  <label class="fld" data-for="postgres redis elasticsearch">password
+    <input class="cell-input" form="{{.FormID}}" type="password" name="password" value="{{.Password}}" autocomplete="new-password">
+  </label>
+  <label class="fld" data-for="postgres redis">database
+    <input class="cell-input" form="{{.FormID}}" type="text" name="database" value="{{.Database}}" placeholder="database / db" autocomplete="off" spellcheck="false">
+  </label>
+  <label class="fld" data-for="postgres">sslmode
+    <select class="cell-input" form="{{.FormID}}" name="sslmode">
+      <option value="" {{if eq .SSLMode ""}}selected{{end}}>default</option>
+      <option value="disable" {{if eq .SSLMode "disable"}}selected{{end}}>disable</option>
+      <option value="require" {{if eq .SSLMode "require"}}selected{{end}}>require</option>
+      <option value="verify-ca" {{if eq .SSLMode "verify-ca"}}selected{{end}}>verify-ca</option>
+      <option value="verify-full" {{if eq .SSLMode "verify-full"}}selected{{end}}>verify-full</option>
+    </select>
+  </label>
+  <label class="fld check" data-for="redis">TLS
+    <input form="{{.FormID}}" type="checkbox" name="tls" {{if .TLS}}checked{{end}}>
+  </label>
+  <label class="fld" data-for="elasticsearch">scheme
+    <select class="cell-input" form="{{.FormID}}" name="scheme">
+      <option value="https" {{if eq .Scheme "https"}}selected{{end}}>https</option>
+      <option value="http" {{if eq .Scheme "http"}}selected{{end}}>http</option>
+    </select>
+  </label>
+  <label class="fld" data-for="elasticsearch">API key
+    <input class="cell-input" form="{{.FormID}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" placeholder="ES only">
+  </label>
+</div>
+{{end}}{{define "page"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15,82 +57,65 @@
     --mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--base); color: var(--text);
-    font-family: var(--sans); font-size: 14px; line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-  .shell { max-width: 84rem; margin: 0 auto; padding: 2.25rem 1.5rem 4rem; }
+  body { margin: 0; background: var(--base); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  .shell { max-width: 96rem; margin: 0 auto; padding: 2.25rem 1.5rem 4rem; }
   .head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin: 0 0 1.1rem; }
   .kicker { font-family: var(--mono); font-size: .66rem; letter-spacing: .12em;
     text-transform: uppercase; color: var(--subtext0); margin: 0; }
-  h1 { font-family: var(--serif); font-weight: 400; font-size: 1.25rem;
-    letter-spacing: -.02em; line-height: 1.1; margin: 0; }
-  .storepath { font-family: var(--mono); font-size: .68rem; color: var(--subtext0);
-    margin: -.55rem 0 1rem; word-break: break-all; }
-  .cred { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
-    font-size: .74rem; color: var(--subtext1); margin: 0 0 1rem; }
-  .cred code { font-family: var(--mono); font-size: .95em; background: var(--crust);
-    border: 1px solid var(--surface0); border-radius: 4px; padding: .05em .3em; }
+  h1 { font-family: var(--serif); font-weight: 400; font-size: 1.25rem; letter-spacing: -.02em; line-height: 1.1; margin: 0; }
+  .storepath { font-family: var(--mono); font-size: .68rem; color: var(--subtext0); margin: -.55rem 0 1rem; word-break: break-all; }
+  .cred { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-size: .74rem; color: var(--subtext1); margin: 0 0 1rem; }
+  .cred code { font-family: var(--mono); font-size: .95em; background: var(--crust); border: 1px solid var(--surface0); border-radius: 4px; padding: .05em .3em; }
   .cred form { margin: 0; }
   .linkbtn { font: inherit; font-size: .72rem; color: var(--text); background: var(--mantle);
-    border: 1px solid var(--surface0); border-radius: 4px; padding: .15rem .45rem;
-    cursor: pointer; }
+    border: 1px solid var(--surface0); border-radius: 4px; padding: .15rem .45rem; cursor: pointer; }
   .linkbtn:hover { background: var(--surface0); }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  thead th { position: sticky; top: 0; z-index: 1; background: var(--mantle);
-    text-align: left; font-family: var(--mono); font-size: .62rem; letter-spacing: .1em;
-    text-transform: uppercase; color: var(--subtext0); font-weight: 600;
-    padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--mantle); text-align: left;
+    font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--subtext0); font-weight: 600; padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
   th.c-name, td.c-name { width: 11rem; }
-  th.c-type, td.c-type { width: 8rem; }
   th.c-target, td.c-target { width: 10rem; }
-  th.c-key, td.c-key { width: 9rem; }
-  th.c-upd, td.c-upd { width: 6rem; }
+  th.c-upd, td.c-upd { width: 5.5rem; }
   th.c-act, td.c-act { width: 8.5rem; }
   tbody tr:hover td { background: var(--mantle); }
-  td { padding: .3rem .2rem; border-bottom: 1px solid var(--surface0);
-    vertical-align: top; overflow: hidden; }
-  .cell-name, .cell-dsn { display: block; width: 100%; font-family: var(--mono);
-    font-size: .76rem; color: var(--text); background: transparent;
-    border: 1px solid transparent; border-radius: 4px; padding: .28rem .35rem;
+  td { padding: .35rem .2rem; border-bottom: 1px solid var(--surface0); vertical-align: top; overflow: hidden; }
+  .cell-name, .cell-type, .cell-mode, .cell-dsn, .cell-input {
+    display: block; width: 100%; font-family: var(--mono); font-size: .72rem; color: var(--text);
+    background: transparent; border: 1px solid transparent; border-radius: 4px; padding: .28rem .35rem;
     outline: none; transition: border-color .12s ease, background .12s ease; }
   .cell-name { font-weight: 600; }
-  .cell-type, .cell-key { display: block; width: 100%; font-family: var(--mono);
-    font-size: .7rem; color: var(--text); background: transparent;
-    border: 1px solid transparent; border-radius: 4px; padding: .3rem .35rem;
-    outline: none; }
-  .cell-type:hover, .cell-key:hover { border-color: var(--surface0); }
-  .cell-type:focus, .cell-key:focus { border-color: var(--mauve); background: var(--base); }
-  .cell-name:hover, .cell-dsn:hover { border-color: var(--surface0); }
-  .cell-name:focus, .cell-dsn:focus { border-color: var(--mauve); background: var(--base); }
-  .cell-dsn { height: 2.6rem; resize: vertical; white-space: pre-wrap;
-    word-break: break-all; line-height: 1.35; color: var(--subtext1); }
-  .target { display: block; font-family: var(--mono); font-size: .68rem;
-    color: var(--subtext0); padding: 0 .45rem; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; }
-  .badge { display: inline-block; border-radius: 9999px; font-size: .6rem;
-    letter-spacing: .05em; text-transform: uppercase; padding: .12em .5em;
-    background: rgba(210,15,57,.10); color: var(--red); font-weight: 600; }
+  .cell-name:hover, .cell-type:hover, .cell-mode:hover, .cell-dsn:hover, .cell-input:hover { border-color: var(--surface0); }
+  .cell-name:focus, .cell-type:focus, .cell-mode:focus, .cell-dsn:focus, .cell-input:focus { border-color: var(--mauve); background: var(--base); }
+  .cell-dsn { height: 2.6rem; resize: vertical; white-space: pre-wrap; word-break: break-all; line-height: 1.35; }
+  .cell-type, .cell-mode { margin-bottom: .15rem; }
+  .fieldswrap { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3rem; }
+  .fld { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono); font-size: .58rem;
+    letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
+  .fld.check { flex-direction: row; align-items: center; gap: .3rem; padding-top: .9rem; }
+  .cell-input { padding: .2rem .3rem; font-size: .68rem; }
+  .target { display: block; font-family: var(--mono); font-size: .68rem; color: var(--subtext0);
+    padding: 0 .45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { display: inline-block; border-radius: 9999px; font-size: .6rem; letter-spacing: .05em;
+    text-transform: uppercase; padding: .12em .5em; background: rgba(210,15,57,.10); color: var(--red); font-weight: 600; }
   .acts { display: flex; gap: .25rem; justify-content: flex-end; flex-wrap: wrap; }
-  .iconbtn { min-width: 1.7rem; height: 1.7rem; display: inline-flex; align-items: center;
-    justify-content: center; background: transparent; border: 1px solid var(--surface0);
-    border-radius: 4px; color: var(--subtext1); cursor: pointer; font: inherit;
-    font-size: .68rem; padding: 0 .4rem; }
+  .iconbtn { min-width: 1.7rem; height: 1.7rem; display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; border: 1px solid var(--surface0); border-radius: 4px; color: var(--subtext1);
+    cursor: pointer; font: inherit; font-size: .68rem; padding: 0 .4rem; }
   .iconbtn:hover { background: var(--surface0); }
   .iconbtn.save { background: var(--mauve); color: var(--base); border-color: var(--mauve); }
   .iconbtn.del { color: var(--red); border-color: rgba(210,15,57,.25); }
   .iconbtn.del:hover { background: rgba(210,15,57,.10); }
-  .status { display: block; font-family: var(--mono); font-size: .62rem;
-    color: var(--subtext0); padding: .2rem .45rem; min-height: 1.2rem; }
+  .status { display: block; font-family: var(--mono); font-size: .62rem; color: var(--subtext0);
+    padding: .2rem .45rem; min-height: 1.2rem; }
   .status.ok { color: var(--green); }
   .status.err { color: var(--red); }
   .empty { color: var(--subtext0); font-size: .82rem; padding: 1.4rem .45rem; }
   tfoot td { border-bottom: 0; border-top: 1px solid var(--surface0); padding: .45rem .2rem; }
-  .foot-note { font-family: var(--mono); font-size: .64rem; color: var(--subtext0);
-    margin: 1rem 0 0; line-height: 1.8; }
-  .foot-note code { background: var(--crust); border: 1px solid var(--surface0);
-    border-radius: 3px; padding: .05em .3em; }
+  .foot-note { font-family: var(--mono); font-size: .64rem; color: var(--subtext0); margin: 1rem 0 0; line-height: 1.8; }
+  .foot-note code { background: var(--crust); border: 1px solid var(--surface0); border-radius: 3px; padding: .05em .3em; }
+  .hide { display: none !important; }
 </style>
 </head>
 <body>
@@ -115,39 +140,34 @@
     <thead>
       <tr>
         <th class="c-name">connection</th>
-        <th class="c-type">type</th>
         <th class="c-target">target</th>
+        <th>URL / DSN or fields</th>
         <th class="c-upd">updated</th>
-        <th>URL / DSN</th>
-        <th class="c-key">API key</th>
         <th class="c-act">actions</th>
       </tr>
     </thead>
     <tbody>
       {{range .Rows}}
-      <tr>
+      <tr class="connect">
         <td class="c-name">
           <form id="f-{{.Name}}" method="post" action="/save?t={{$.Token}}"></form>
           <input class="cell-name" form="f-{{.Name}}" type="text" name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" spellcheck="false" aria-label="Connection name">
-        </td>
-        <td class="c-type">
           <select class="cell-type" form="f-{{.Name}}" name="type" aria-label="Type for {{.Name}}">
             <option value="postgres" {{if eq .Type "postgres"}}selected{{end}}>postgres</option>
             <option value="redis" {{if eq .Type "redis"}}selected{{end}}>redis</option>
             <option value="elasticsearch" {{if eq .Type "elasticsearch"}}selected{{end}}>elasticsearch</option>
+          </select>
+          <select class="cell-mode" form="f-{{.Name}}" name="mode" aria-label="Input mode for {{.Name}}">
+            <option value="url" {{if eq .Mode "url"}}selected{{end}}>URL / DSN</option>
+            <option value="fields" {{if eq .Mode "fields"}}selected{{end}}>fields</option>
           </select>
         </td>
         <td class="c-target">
           {{if .Corrupt}}<span class="badge">invalid</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
           <span class="status" aria-live="polite"></span>
         </td>
+        <td>{{template "fields" .}}</td>
         <td class="c-upd"><span class="target" title="{{.UpdatedAt}}">{{.Updated}}</span></td>
-        <td>
-          <textarea class="cell-dsn" form="f-{{.Name}}" name="url" required spellcheck="false" rows="2" aria-label="URL or DSN for {{.Name}}">{{.URL}}</textarea>
-        </td>
-        <td class="c-key">
-          <input class="cell-key" form="f-{{.Name}}" type="password" name="api_key" value="{{.APIKey}}" autocomplete="off" spellcheck="false" aria-label="Elasticsearch API key for {{.Name}}" placeholder="ES only">
-        </td>
         <td class="c-act">
           <div class="acts">
             <button class="iconbtn" type="button" onclick="testConn('{{.Name}}', this.closest('tr'))" title="Test {{.Name}}">test</button>
@@ -159,26 +179,23 @@
       {{end}}
     </tbody>
     <tfoot>
-      <tr>
+      <tr class="connect">
         <td class="c-name">
           <form id="f-new" method="post" action="/save?t={{.Token}}"></form>
           <input class="cell-name" form="f-new" type="text" name="name" required pattern="[a-z0-9][a-z0-9._-]*" placeholder="new-connection" autocomplete="off" spellcheck="false" aria-label="New connection name">
-        </td>
-        <td class="c-type">
           <select class="cell-type" form="f-new" name="type" aria-label="New connection type">
             <option value="postgres">postgres</option>
             <option value="redis">redis</option>
             <option value="elasticsearch">elasticsearch</option>
           </select>
+          <select class="cell-mode" form="f-new" name="mode" aria-label="New input mode">
+            <option value="url">URL / DSN</option>
+            <option value="fields">fields</option>
+          </select>
         </td>
         <td class="c-target"></td>
+        <td>{{template "fields" .New}}</td>
         <td class="c-upd"></td>
-        <td>
-          <textarea class="cell-dsn" form="f-new" name="url" required spellcheck="false" rows="2" placeholder="postgres://... | redis://... | https://..." aria-label="New URL or DSN"></textarea>
-        </td>
-        <td class="c-key">
-          <input class="cell-key" form="f-new" type="password" name="api_key" autocomplete="off" spellcheck="false" placeholder="ES only" aria-label="New Elasticsearch API key">
-        </td>
         <td class="c-act">
           <div class="acts">
             <button class="iconbtn save" form="f-new" type="submit" title="Add connection">add</button>
@@ -197,6 +214,19 @@
 </main>
 <script>
 const token = {{.Token}};
+function syncRow(row) {
+  const type = row.querySelector('.cell-type').value;
+  const mode = row.querySelector('.cell-mode').value;
+  row.querySelector('.urlwrap').classList.toggle('hide', mode !== 'url');
+  row.querySelector('.fieldswrap').classList.toggle('hide', mode !== 'fields');
+  row.querySelectorAll('[data-for]').forEach(el => {
+    el.classList.toggle('hide', !el.dataset.for.split(/\s+/).includes(type));
+  });
+}
+document.querySelectorAll('tr.connect').forEach(row => {
+  row.querySelectorAll('select').forEach(sel => sel.addEventListener('change', () => syncRow(row)));
+  syncRow(row);
+});
 async function testConn(name, row) {
   const el = row.querySelector('.status');
   el.className = 'status';

@@ -41,10 +41,14 @@ func Open(ctx context.Context, dir, name string, log *slog.Logger) (*Conn, error
 		log = slog.Default()
 	}
 	out := &Conn{Name: name, Type: c.Type, Log: log}
+	raw, err := store.EffectiveURL(c)
+	if err != nil {
+		return nil, fmt.Errorf("connection %q: %w", name, err)
+	}
 	switch c.Type {
 	case store.TypePostgres:
-		red := db.NewRedactor(c.URL)
-		pool, err := db.Open(ctx, c.URL)
+		red := db.NewRedactor(raw)
+		pool, err := db.Open(ctx, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -57,13 +61,13 @@ func Open(ctx context.Context, dir, name string, log *slog.Logger) (*Conn, error
 		out.Runner = db.NewRunner(pool, red)
 		out.pool = pool
 	case store.TypeRedis:
-		rc, err := redisclient.New(c.URL)
+		rc, err := redisclient.New(raw)
 		if err != nil {
 			return nil, fmt.Errorf("connection %q: %w", name, err)
 		}
 		out.Redis = rc
 	case store.TypeElasticsearch:
-		ec, err := elastic.New(c.URL, c.APIKey)
+		ec, err := elastic.New(raw, c.APIKey)
 		if err != nil {
 			return nil, fmt.Errorf("connection %q: %w", name, err)
 		}

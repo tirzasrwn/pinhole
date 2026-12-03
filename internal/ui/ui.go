@@ -108,14 +108,25 @@ func sameOrigin(r *http.Request) bool {
 }
 
 type connectionRow struct {
+	FormID    string
 	Name      string
 	Type      string
+	Mode      string
 	Target    string
 	Updated   string
 	UpdatedAt string
 	ModTime   time.Time
 	Corrupt   bool
 	URL       string
+	Host      string
+	Port      string
+	PortHint  string
+	User      string
+	Password  string
+	Database  string
+	SSLMode   string
+	TLS       bool
+	Scheme    string
 	APIKey    string
 }
 
@@ -125,6 +136,7 @@ type listPage struct {
 	Rows       []connectionRow
 	GitWarn    bool
 	GitRelPath string
+	New        connectionRow
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +154,12 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	page := listPage{Token: s.token}
+	page := listPage{
+		Token: s.token,
+		New: connectionRow{
+			FormID: "f-new", Type: "postgres", Mode: "url", Scheme: "https", PortHint: "5432",
+		},
+	}
 	if abs, err := filepath.Abs(s.dir); err == nil {
 		page.StorePath = abs
 	}
@@ -156,11 +173,27 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		row := connectionRow{
-			Name:   name,
-			Type:   string(conn.Type),
-			URL:    conn.URL,
-			APIKey: conn.APIKey,
-			Target: store.Target(conn),
+			FormID:   "f-" + name,
+			Name:     name,
+			Type:     string(conn.Type),
+			Mode:     string(conn.Mode),
+			URL:      conn.URL,
+			Host:     conn.Host,
+			User:     conn.User,
+			Password: conn.Password,
+			Database: conn.Database,
+			SSLMode:  conn.SSLMode,
+			TLS:      conn.TLS,
+			Scheme:   conn.Scheme,
+			APIKey:   conn.APIKey,
+			PortHint: portHint(conn.Type),
+			Target:   store.Target(conn),
+		}
+		if conn.Port > 0 {
+			row.Port = strconv.Itoa(conn.Port)
+		}
+		if row.Mode == "" {
+			row.Mode = "url"
 		}
 		row.Corrupt = store.Validate(conn) != nil
 		if fi, err := os.Stat(mustPath(st, name)); err == nil {
@@ -174,6 +207,17 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		return page.Rows[i].ModTime.After(page.Rows[j].ModTime)
 	})
 	s.render(w, http.StatusOK, "page", page)
+}
+
+func portHint(t store.Type) string {
+	switch t {
+	case store.TypeRedis:
+		return "6379"
+	case store.TypeElasticsearch:
+		return "9200"
+	default:
+		return "5432"
+	}
 }
 
 func mustPath(st *store.Store, name string) string {
@@ -191,10 +235,28 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid connection name; use lowercase letters, digits, dot, dash, underscore", http.StatusBadRequest)
 		return
 	}
+	port := 0
+	if rawPort := strings.TrimSpace(r.PostFormValue("port")); rawPort != "" {
+		n, err := strconv.Atoi(rawPort)
+		if err != nil {
+			http.Error(w, "port must be a number", http.StatusBadRequest)
+			return
+		}
+		port = n
+	}
 	conn := store.Connection{
-		Type:   store.Type(strings.TrimSpace(r.PostFormValue("type"))),
-		URL:    strings.TrimSpace(r.PostFormValue("url")),
-		APIKey: strings.TrimSpace(r.PostFormValue("api_key")),
+		Type:     store.Type(strings.TrimSpace(r.PostFormValue("type"))),
+		Mode:     store.Mode(strings.TrimSpace(r.PostFormValue("mode"))),
+		URL:      strings.TrimSpace(r.PostFormValue("url")),
+		Host:     strings.TrimSpace(r.PostFormValue("host")),
+		Port:     port,
+		User:     strings.TrimSpace(r.PostFormValue("user")),
+		Password: r.PostFormValue("password"),
+		Database: strings.TrimSpace(r.PostFormValue("database")),
+		SSLMode:  strings.TrimSpace(r.PostFormValue("sslmode")),
+		TLS:      r.PostFormValue("tls") != "",
+		Scheme:   strings.TrimSpace(r.PostFormValue("scheme")),
+		APIKey:   strings.TrimSpace(r.PostFormValue("api_key")),
 	}
 	if err := store.Validate(conn); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
