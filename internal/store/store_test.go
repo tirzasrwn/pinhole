@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestWriteReadListDelete(t *testing.T) {
+func TestJSONRoundTripListDelete(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "connections")
 	s := New(dir)
 
@@ -16,22 +17,30 @@ func TestWriteReadListDelete(t *testing.T) {
 	if err != nil || len(names) != 0 {
 		t.Fatalf("empty List = %v, %v", names, err)
 	}
-	dsn := "postgres://ai_readonly:secret@db.example:5432/app?sslmode=disable"
-	if err := s.Write("api", dsn); err != nil {
+	want := Connection{
+		Type: TypePostgres,
+		URL:  "postgres://ai_readonly:secret@db.example:5432/app?sslmode=disable",
+	}
+	if err := s.Write("api", want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Read("api")
-	if err != nil || got != dsn {
-		t.Fatalf("Read = %q, %v", got, err)
+	if err != nil || got != want {
+		t.Fatalf("Read = %+v, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "api.json")); err != nil {
+		t.Fatalf("json file: %v", err)
 	}
 	if names, _ := s.List(); len(names) != 1 || names[0] != "api" {
 		t.Fatalf("List = %v", names)
 	}
-	if err := s.Write("api", "postgres://other"); err != nil {
+
+	over := Connection{Type: TypeRedis, URL: "redis://cache:6379/0"}
+	if err := s.Write("api", over); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Read("api"); got != "postgres://other" {
-		t.Fatalf("overwrite = %q", got)
+	if got, _ := s.Read("api"); got != over {
+		t.Fatalf("overwrite = %+v", got)
 	}
 	if err := s.Delete("api"); err != nil {
 		t.Fatal(err)
@@ -39,12 +48,16 @@ func TestWriteReadListDelete(t *testing.T) {
 	if _, err := s.Read("api"); !os.IsNotExist(err) {
 		t.Fatalf("Read after delete = %v", err)
 	}
+	if err := s.Delete("api"); err != nil {
+		t.Fatalf("Delete missing = %v", err)
+	}
 }
 
-func TestPermissions(t *testing.T) {
+func TestJSONContentsAndPermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "connections")
 	s := New(dir)
-	if err := s.Write("api", "postgres://u:p@h/db"); err != nil {
+	c := Connection{Type: TypeElasticsearch, URL: "https://es.example:9200", APIKey: "s3cret"}
+	if err := s.Write("logs", c); err != nil {
 		t.Fatal(err)
 	}
 	di, err := os.Stat(dir)
@@ -54,49 +67,199 @@ func TestPermissions(t *testing.T) {
 	if di.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode = %o, want 700", di.Mode().Perm())
 	}
-	fi, err := os.Stat(filepath.Join(dir, "api.dsn"))
+	fi, err := os.Stat(filepath.Join(dir, "logs.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %o, want 600", fi.Mode().Perm())
 	}
+	b, err := os.ReadFile(filepath.Join(dir, "logs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Connection
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatalf("not JSON: %v", err)
+	}
+	if decoded != c {
+		t.Fatalf("json = %+v", decoded)
+	}
 }
 
-func TestRejectsInvalidNames(t *testing.T) {
-	s := New(filepath.Join(t.TempDir(), "connections"))
-	for _, name := range []string{"", "../evil", "UI", "has space", strings.Repeat("a", 65), ".hidden"} {
-		if err := s.Write(name, "postgres://u@h/db"); err == nil {
-			t.Errorf("Write(%q) accepted", name)
+func TestLegacyDSNReadAndJSONWins(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := "postgres://alice:pw@db:5432/app\n"
+	if err := os.WriteFile(filepath.Join(dir, "old.dsn"), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir)
+
+	got, err := s.Read("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Type != TypePostgres || got.URL != strings.TrimSpace(legacy) {
+		t.Fatalf("legacy read = %+v", got)
+	}
+	if names, _ := s.List(); len(names) != 1 || names[0] != "old" {
+		t.Fatalf("List = %v", names)
+	}
+
+	// Both present: .json wins.
+	both := Connection{Type: TypeRedis, URL: "redis://cache:6379/0"}
+	if err := os.WriteFile(filepath.Join(dir, "both.dsn"), []byte("postgres://legacy@h/db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write("both", both); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Read("both"); got != both {
+		t.Fatalf("json should win, got %+v", got)
+	}
+
+	// List is sorted and unique.
+	names, _ := s.List()
+	if len(names) != 2 || names[0] != "both" || names[1] != "old" {
+		t.Fatalf("List = %v", names)
+	}
+}
+
+func TestWriteJSONRemovesLegacyDSN(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old.dsn"), []byte("postgres://h/db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir)
+	c := Connection{Type: TypePostgres, URL: "postgres://new@h:5432/db"}
+	if err := s.Write("old", c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old.dsn")); !os.IsNotExist(err) {
+		t.Fatalf("legacy .dsn still present: %v", err)
+	}
+	if got, _ := s.Read("old"); got != c {
+		t.Fatalf("read = %+v", got)
+	}
+}
+
+func TestDeleteRemovesBoth(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.dsn"), []byte("postgres://h/db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir)
+	if err := s.Write("x", Connection{Type: TypePostgres, URL: "postgres://h/db"}); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the legacy file after Write removed it.
+	if err := os.WriteFile(filepath.Join(dir, "x.dsn"), []byte("postgres://h/db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete("x"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"x.json", "x.dsn"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still present: %v", name, err)
 		}
-		if _, err := s.Read(name); err == nil {
-			t.Errorf("Read(%q) accepted", name)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(s.Dir, "..", "evil.dsn")); err == nil {
-		t.Fatal("wrote outside store")
 	}
 }
 
-func TestValidateDSN(t *testing.T) {
-	if err := ValidateDSN("not a dsn"); err == nil {
-		t.Fatal("invalid DSN accepted")
+func TestValidate(t *testing.T) {
+	tests := []struct {
+		name string
+		c    Connection
+		ok   bool
+	}{
+		{"postgres", Connection{Type: TypePostgres, URL: "postgres://u:p@h:5432/db"}, true},
+		{"redis", Connection{Type: TypeRedis, URL: "redis://cache:6379/0"}, true},
+		{"rediss", Connection{Type: TypeRedis, URL: "rediss://cache:6379"}, true},
+		{"elasticsearch", Connection{Type: TypeElasticsearch, URL: "https://es.example:9200", APIKey: "k"}, true},
+		{"unknown type", Connection{Type: "mysql", URL: "mysql://h/db"}, false},
+		{"empty url", Connection{Type: TypePostgres, URL: "  "}, false},
+		{"bad postgres", Connection{Type: TypePostgres, URL: "not a dsn"}, false},
+		{"redis bad scheme", Connection{Type: TypeRedis, URL: "postgres://h/db"}, false},
+		{"redis no host", Connection{Type: TypeRedis, URL: "redis:///0"}, false},
+		{"es bad scheme", Connection{Type: TypeElasticsearch, URL: "ftp://es/db"}, false},
+		{"es no host", Connection{Type: TypeElasticsearch, URL: "https://"}, false},
+		{"api key on postgres", Connection{Type: TypePostgres, URL: "postgres://u@h/db", APIKey: "k"}, false},
+		{"api key on redis", Connection{Type: TypeRedis, URL: "redis://h:6379", APIKey: "k"}, false},
 	}
-	if err := ValidateDSN("postgres://u:p@h:5432/db"); err != nil {
-		t.Fatalf("valid DSN rejected: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Validate(tt.c)
+			if tt.ok && err != nil {
+				t.Fatalf("valid rejected: %v", err)
+			}
+			if !tt.ok && err == nil {
+				t.Fatal("invalid accepted")
+			}
+		})
 	}
 }
 
-func TestTargetHidesPassword(t *testing.T) {
-	got := Target("postgres://alice:super-secret@db.example:5432/app?sslmode=disable")
+func TestTargetHidesSecrets(t *testing.T) {
+	pg := Connection{Type: TypePostgres, URL: "postgres://alice:super-secret@db.example:5432/app?sslmode=disable"}
+	got := Target(pg)
 	if strings.Contains(got, "super-secret") {
 		t.Fatalf("target leaked password: %q", got)
 	}
 	if !strings.Contains(got, "alice@db.example:5432/app") {
 		t.Fatalf("target = %q", got)
 	}
-	if got := Target("not a dsn"); got != "" {
+
+	redis := Connection{Type: TypeRedis, URL: "redis://bob:redis-secret@cache.example:6379/1"}
+	got = Target(redis)
+	if strings.Contains(got, "redis-secret") {
+		t.Fatalf("target leaked password: %q", got)
+	}
+	if !strings.Contains(got, "cache.example:6379") {
+		t.Fatalf("target = %q", got)
+	}
+
+	es := Connection{Type: TypeElasticsearch, URL: "https://es.example:9200", APIKey: "api-secret"}
+	got = Target(es)
+	if strings.Contains(got, "api-secret") {
+		t.Fatalf("target leaked api key: %q", got)
+	}
+	if !strings.Contains(got, "es.example:9200") {
+		t.Fatalf("target = %q", got)
+	}
+
+	if got := Target(Connection{Type: TypeRedis, URL: "not a url"}); got != "" {
 		t.Fatalf("invalid target = %q", got)
+	}
+}
+
+func TestRejectsInvalidNames(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "connections"))
+	c := Connection{Type: TypePostgres, URL: "postgres://u@h/db"}
+	for _, name := range []string{"", "../evil", "UI", "has space", strings.Repeat("a", 65), ".hidden"} {
+		if err := s.Write(name, c); err == nil {
+			t.Errorf("Write(%q) accepted", name)
+		}
+		if _, err := s.Read(name); err == nil {
+			t.Errorf("Read(%q) accepted", name)
+		}
+		if _, err := s.Path(name); err == nil {
+			t.Errorf("Path(%q) accepted", name)
+		}
+		if err := s.Delete(name); err == nil {
+			t.Errorf("Delete(%q) accepted", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.Dir, "..", "evil.json")); err == nil {
+		t.Fatal("wrote outside store")
 	}
 }
 

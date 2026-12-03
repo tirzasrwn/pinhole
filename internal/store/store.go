@@ -1,13 +1,15 @@
 // Package store owns the local connection files.
 //
-// Files are plaintext on purpose, like portlog's stored curls: the UI is the
-// editor and the OS permission bits are the protection. They are never part of
-// the CLI's output.
+// Connections are JSON files on purpose, like portlog's stored curls: the UI
+// is the editor and the OS permission bits are the protection. They are never
+// part of the CLI's output.
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +28,23 @@ const namePattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
 
 var nameRE = regexp.MustCompile(namePattern)
 
-// Store is one directory of <name>.dsn files.
+// Type is a supported connection kind.
+type Type string
+
+const (
+	TypePostgres      Type = "postgres"
+	TypeRedis         Type = "redis"
+	TypeElasticsearch Type = "elasticsearch"
+)
+
+// Connection is one stored target.
+type Connection struct {
+	Type   Type   `json:"type"`
+	URL    string `json:"url"`
+	APIKey string `json:"api_key,omitempty"`
+}
+
+// Store is one directory of <name>.json connection files.
 type Store struct {
 	Dir string
 }
@@ -44,15 +62,20 @@ func ValidName(name string) bool {
 	return nameRE.MatchString(name)
 }
 
-// Path returns the file path for name, rejecting unsafe names.
+// Path returns the JSON file path for name, rejecting unsafe names.
 func (s *Store) Path(name string) (string, error) {
 	if !ValidName(name) {
 		return "", fmt.Errorf("invalid connection name %q", name)
 	}
-	return filepath.Join(s.Dir, name+".dsn"), nil
+	return filepath.Join(s.Dir, name+".json"), nil
 }
 
-// List returns sorted connection names.
+func (s *Store) legacyPath(name string) string {
+	return filepath.Join(s.Dir, name+".dsn")
+}
+
+// List returns sorted, unique connection names from both JSON and legacy DSN
+// files.
 func (s *Store) List() ([]string, error) {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
@@ -61,38 +84,65 @@ func (s *Store) List() ([]string, error) {
 		}
 		return nil, err
 	}
+	seen := make(map[string]bool)
 	var names []string
 	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".dsn")
-		if !ok || !e.Type().IsRegular() || !ValidName(name) {
+		if !e.Type().IsRegular() {
 			continue
 		}
+		name := ""
+		for _, ext := range []string{".json", ".dsn"} {
+			if n, ok := strings.CutSuffix(e.Name(), ext); ok {
+				name = n
+				break
+			}
+		}
+		if name == "" || !ValidName(name) || seen[name] {
+			continue
+		}
+		seen[name] = true
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names, nil
 }
 
-// Read returns the raw DSN stored for name.
-func (s *Store) Read(name string) (string, error) {
+// Read returns the connection stored for name. A legacy <name>.dsn is read as
+// a PostgreSQL connection; a JSON file wins when both exist.
+func (s *Store) Read(name string) (Connection, error) {
 	path, err := s.Path(name)
 	if err != nil {
-		return "", err
+		return Connection{}, err
 	}
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
+	if err == nil {
+		var c Connection
+		if err := json.Unmarshal(b, &c); err != nil {
+			return Connection{}, fmt.Errorf("invalid connection file %q", name)
+		}
+		return c, nil
 	}
-	return strings.TrimSpace(string(b)), nil
+	if !os.IsNotExist(err) {
+		return Connection{}, err
+	}
+	b, err = os.ReadFile(s.legacyPath(name))
+	if err != nil {
+		return Connection{}, err
+	}
+	return Connection{Type: TypePostgres, URL: strings.TrimSpace(string(b))}, nil
 }
 
-// Write stores dsn atomically with 0600 permissions.
-func (s *Store) Write(name, dsn string) error {
+// Write stores c atomically with 0600 permissions and removes any legacy DSN.
+func (s *Store) Write(name string, c Connection) error {
 	path, err := s.Path(name)
 	if err != nil {
 		return err
 	}
-	if err := ValidateDSN(dsn); err != nil {
+	if err := Validate(c); err != nil {
+		return err
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
@@ -112,7 +162,7 @@ func (s *Store) Write(name, dsn string) error {
 		_ = f.Close()
 		return err
 	}
-	if _, err := f.WriteString(dsn); err != nil {
+	if _, err := f.Write(b); err != nil {
 		_ = f.Close()
 		return err
 	}
@@ -127,46 +177,95 @@ func (s *Store) Write(name, dsn string) error {
 		return err
 	}
 	tmp = ""
+	if err := os.Remove(s.legacyPath(name)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	return nil
 }
 
-// Delete removes a connection file.
+// Delete removes both the JSON and legacy DSN files.
 func (s *Store) Delete(name string) error {
 	path, err := s.Path(name)
 	if err != nil {
 		return err
 	}
-	return os.Remove(path)
-}
-
-// ValidateDSN parses a DSN without connecting. Errors are deliberately generic
-// so an invalid credential can never be echoed back.
-func ValidateDSN(dsn string) error {
-	if strings.TrimSpace(dsn) == "" {
-		return errors.New("DSN is empty")
-	}
-	if _, err := pgxpool.ParseConfig(dsn); err != nil {
-		return errors.New("invalid PostgreSQL DSN")
+	for _, p := range []string{path, s.legacyPath(name)} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return nil
 }
 
-// Target renders user@host:port/database from a DSN, never the password.
-func Target(dsn string) string {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return ""
+// Validate checks a connection without connecting. Errors are deliberately
+// generic so an invalid credential can never be echoed back.
+func Validate(c Connection) error {
+	switch c.Type {
+	case TypePostgres, TypeRedis, TypeElasticsearch:
+	default:
+		return errors.New("unknown connection type")
 	}
-	c := cfg.ConnConfig
-	host := c.Host
-	if host == "" {
-		host = "localhost"
+	raw := strings.TrimSpace(c.URL)
+	if raw == "" {
+		return errors.New("URL is empty")
 	}
-	target := fmt.Sprintf("%s@%s:%d", c.User, host, c.Port)
-	if c.Database != "" {
-		target += "/" + c.Database
+	if c.APIKey != "" && c.Type != TypeElasticsearch {
+		return errors.New("API key is only valid for Elasticsearch")
 	}
-	return target
+	switch c.Type {
+	case TypePostgres:
+		if _, err := pgxpool.ParseConfig(raw); err != nil {
+			return errors.New("invalid PostgreSQL URL")
+		}
+	case TypeRedis:
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+			return errors.New("invalid Redis URL")
+		}
+	case TypeElasticsearch:
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("invalid Elasticsearch URL")
+		}
+	}
+	return nil
+}
+
+// Target renders user@host:port/database from a connection, never the password
+// or API key. Invalid connections return "".
+func Target(c Connection) string {
+	raw := strings.TrimSpace(c.URL)
+	switch c.Type {
+	case TypePostgres:
+		cfg, err := pgxpool.ParseConfig(raw)
+		if err != nil {
+			return ""
+		}
+		cc := cfg.ConnConfig
+		host := cc.Host
+		if host == "" {
+			host = "localhost"
+		}
+		target := fmt.Sprintf("%s@%s:%d", cc.User, host, cc.Port)
+		if cc.Database != "" {
+			target += "/" + cc.Database
+		}
+		return target
+	case TypeRedis, TypeElasticsearch:
+		if err := Validate(c); err != nil {
+			return ""
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		target := u.Host + u.Path
+		if u.User != nil && u.User.Username() != "" {
+			target = u.User.Username() + "@" + target
+		}
+		return target
+	}
+	return ""
 }
 
 // GitStatus reports whether the store directory is ignored by git.
