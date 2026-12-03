@@ -1,0 +1,6 @@
+bin/
+ph
+.env
+.env.*
+*.log
+coverage.out
