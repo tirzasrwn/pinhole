@@ -63,6 +63,9 @@ func TestCheckQueryRejects(t *testing.T) {
 		"lo":               `SELECT lo_import('/etc/passwd')`,
 		"set_config":       `SELECT set_config('x','y',false)`,
 		"read server file": `SELECT pg_read_file('/etc/passwd')`,
+		"ls waldir":        `SELECT pg_ls_waldir()`,
+		"ls logdir":        `SELECT pg_ls_logdir()`,
+		"ls tmpdir":        `SELECT pg_ls_tmpdir()`,
 		"unterminated":     `SELECT 'x`,
 	}
 	for name, q := range bad {
@@ -93,6 +96,35 @@ func TestCheckExplain(t *testing.T) {
 	}
 	if _, err := CheckExplain(`SELECT * FROM t WHERE note = 'analyze'`); err != nil {
 		t.Fatalf("analyze inside string rejected: %v", err)
+	}
+}
+
+// TestStandardConformingStrings pins the scanner to PostgreSQL's default
+// standard_conforming_strings=on: a backslash is literal in ordinary '...'
+// strings, so the quote after it closes the string; only E'...' strings use
+// backslash escapes.
+func TestStandardConformingStrings(t *testing.T) {
+	ok := []string{
+		`SELECT 'a;b'`,
+		`SELECT 'a\'`,                     // ordinary string: backslash is literal, quote closes
+		`SELECT E'\'; DELETE FROM t; --'`, // escape string: the whole tail is one string
+	}
+	for _, q := range ok {
+		if _, err := CheckQuery(q); err != nil {
+			t.Errorf("CheckQuery(%q) = %v, want ok", q, err)
+		}
+	}
+	bad := []string{
+		// With standard_conforming_strings, '\' is the string "\" and the
+		// semicolon opens a second statement; backslash must not hide it.
+		`SELECT '\'; DELETE FROM t; --'`,
+	}
+	for _, q := range bad {
+		if _, err := CheckQuery(q); err == nil {
+			t.Errorf("CheckQuery(%q) = nil, want rejection", q)
+		} else if !errors.Is(err, ErrRejected) {
+			t.Errorf("CheckQuery(%q) error %v does not wrap ErrRejected", q, err)
+		}
 	}
 }
 
