@@ -1,6 +1,6 @@
 {{define "fields"}}
 <div class="urlwrap">
-  <textarea class="cell-dsn" form="{{.FormID}}" name="url" spellcheck="false" rows="2" aria-label="URL or DSN">{{.URL}}</textarea>
+  <textarea class="cell-dsn" form="{{.FormID}}" name="url" spellcheck="false" rows="3" placeholder="postgres://user:password@host:5432/db  |  redis://...  |  https://..." aria-label="URL or DSN">{{.URL}}</textarea>
 </div>
 <div class="fieldswrap">
   <label class="fld" data-for="postgres redis elasticsearch">host
@@ -75,7 +75,7 @@
   thead th { position: sticky; top: 0; z-index: 1; background: var(--mantle); text-align: left;
     font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase;
     color: var(--subtext0); font-weight: 600; padding: .4rem .45rem; border-bottom: 1px solid var(--surface0); }
-  th.c-name, td.c-name { width: 11rem; }
+  th.c-name, td.c-name { width: 15rem; }
   th.c-target, td.c-target { width: 10rem; }
   th.c-upd, td.c-upd { width: 5.5rem; }
   th.c-act, td.c-act { width: 8.5rem; }
@@ -88,8 +88,13 @@
   .cell-name { font-weight: 600; }
   .cell-name:hover, .cell-type:hover, .cell-mode:hover, .cell-dsn:hover, .cell-input:hover { border-color: var(--surface0); }
   .cell-name:focus, .cell-type:focus, .cell-mode:focus, .cell-dsn:focus, .cell-input:focus { border-color: var(--mauve); background: var(--base); }
-  .cell-dsn { height: 2.6rem; resize: vertical; white-space: pre-wrap; word-break: break-all; line-height: 1.35; }
-  .cell-type, .cell-mode { margin-bottom: .15rem; }
+  .picks { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; margin-top: .2rem; }
+  .pick { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono);
+    font-size: .55rem; letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
+  .cell-type, .cell-mode, .cell-dsn {
+    border: 1px solid var(--surface0); background: var(--base); }
+  .cell-dsn { height: 4.4rem; min-height: 4.4rem; resize: vertical; white-space: pre-wrap;
+    word-break: break-all; line-height: 1.4; }
   .fieldswrap { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3rem; }
   .fld { display: flex; flex-direction: column; gap: .1rem; font-family: var(--mono); font-size: .58rem;
     letter-spacing: .06em; text-transform: uppercase; color: var(--subtext0); min-width: 0; }
@@ -152,15 +157,21 @@
         <td class="c-name">
           <form id="f-{{.Name}}" method="post" action="/save?t={{$.Token}}"></form>
           <input class="cell-name" form="f-{{.Name}}" type="text" name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" spellcheck="false" aria-label="Connection name">
-          <select class="cell-type" form="f-{{.Name}}" name="type" aria-label="Type for {{.Name}}">
-            <option value="postgres" {{if eq .Type "postgres"}}selected{{end}}>postgres</option>
-            <option value="redis" {{if eq .Type "redis"}}selected{{end}}>redis</option>
-            <option value="elasticsearch" {{if eq .Type "elasticsearch"}}selected{{end}}>elasticsearch</option>
-          </select>
-          <select class="cell-mode" form="f-{{.Name}}" name="mode" aria-label="Input mode for {{.Name}}">
-            <option value="url" {{if eq .Mode "url"}}selected{{end}}>URL / DSN</option>
-            <option value="fields" {{if eq .Mode "fields"}}selected{{end}}>fields</option>
-          </select>
+          <div class="picks">
+            <label class="pick">type
+              <select class="cell-type" form="f-{{.Name}}" name="type" aria-label="Type for {{.Name}}">
+                <option value="postgres" {{if eq .Type "postgres"}}selected{{end}}>postgres</option>
+                <option value="redis" {{if eq .Type "redis"}}selected{{end}}>redis</option>
+                <option value="elasticsearch" {{if eq .Type "elasticsearch"}}selected{{end}}>elasticsearch</option>
+              </select>
+            </label>
+            <label class="pick">input
+              <select class="cell-mode" form="f-{{.Name}}" name="mode" aria-label="Input mode for {{.Name}}">
+                <option value="url" {{if eq .Mode "url"}}selected{{end}}>URL / DSN</option>
+                <option value="fields" {{if eq .Mode "fields"}}selected{{end}}>host + fields</option>
+              </select>
+            </label>
+          </div>
         </td>
         <td class="c-target">
           {{if .Corrupt}}<span class="badge">invalid</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
@@ -183,15 +194,21 @@
         <td class="c-name">
           <form id="f-new" method="post" action="/save?t={{.Token}}"></form>
           <input class="cell-name" form="f-new" type="text" name="name" required pattern="[a-z0-9][a-z0-9._-]*" placeholder="new-connection" autocomplete="off" spellcheck="false" aria-label="New connection name">
-          <select class="cell-type" form="f-new" name="type" aria-label="New connection type">
-            <option value="postgres">postgres</option>
-            <option value="redis">redis</option>
-            <option value="elasticsearch">elasticsearch</option>
-          </select>
-          <select class="cell-mode" form="f-new" name="mode" aria-label="New input mode">
-            <option value="url">URL / DSN</option>
-            <option value="fields">fields</option>
-          </select>
+          <div class="picks">
+            <label class="pick">type
+              <select class="cell-type" form="f-new" name="type" aria-label="New connection type">
+                <option value="postgres">postgres</option>
+                <option value="redis">redis</option>
+                <option value="elasticsearch">elasticsearch</option>
+              </select>
+            </label>
+            <label class="pick">input
+              <select class="cell-mode" form="f-new" name="mode" aria-label="New input mode">
+                <option value="url">URL / DSN</option>
+                <option value="fields">host + fields</option>
+              </select>
+            </label>
+          </div>
         </td>
         <td class="c-target"></td>
         <td>{{template "fields" .New}}</td>
