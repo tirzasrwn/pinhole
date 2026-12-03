@@ -143,6 +143,7 @@ func TestSplitFlags(t *testing.T) {
 		{"mixed", []string{"--limit=5", "foo", "--table", "bar"}, []string{"--limit=5", "--table"}, []string{"foo", "bar"}},
 		{"single dash", []string{"foo", "-schema", "public", "-table"}, []string{"-schema", "public", "-table"}, []string{"foo"}},
 		{"unknown flag stays positional", []string{"foo", "--foo", "bar", "--table"}, []string{"--table"}, []string{"foo", "--foo", "bar"}},
+		{"terminator protects flag-like SQL", []string{"missing", "SELECT", "*", "WHERE", "--", "--table"}, nil, []string{"missing", "SELECT", "*", "WHERE", "--table"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -172,6 +173,44 @@ func TestTrailingFlagsReachConnectionOpen(t *testing.T) {
 		}
 		if strings.Contains(errb.String(), "usage:") {
 			t.Fatalf("%v printed usage: %s", args, errb.String())
+		}
+	}
+}
+
+func TestSubcommandHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"tables", "--help"},
+		{"query", "--help"},
+		{"describe", "-h"},
+		{"explain", "--help"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb, testLog()); code != 0 {
+			t.Fatalf("%v exit = %d, want 0 (stderr %s)", args, code, errb.String())
+		}
+	}
+}
+
+func TestQueryParsesFlagValue(t *testing.T) {
+	t.Setenv("PH_CONNECTIONS_DIR", filepath.Join(t.TempDir(), "connections"))
+	var out, errb bytes.Buffer
+	if code := run([]string{"query", "missing", "SELECT 1", "--limit", "notanint"}, &out, &errb, testLog()); code != 2 {
+		t.Fatalf("exit = %d, want 2 (stderr %s)", code, errb.String())
+	}
+}
+
+func TestMissingFlagValue(t *testing.T) {
+	t.Setenv("PH_CONNECTIONS_DIR", filepath.Join(t.TempDir(), "connections"))
+	for _, args := range [][]string{
+		{"tables", "missing", "--limit"},
+		{"describe", "missing", "t", "--schema"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb, testLog()); code != 2 {
+			t.Fatalf("%v exit = %d, want 2 (stderr %s)", args, code, errb.String())
+		}
+		if !strings.Contains(errb.String(), "needs an argument") {
+			t.Fatalf("%v stderr = %q", args, errb.String())
 		}
 	}
 }

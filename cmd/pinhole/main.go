@@ -375,7 +375,9 @@ func fail(stderr io.Writer, err error) int {
 
 // splitFlags pulls known flags out of any position, so documented trailing
 // flags work even though flag.FlagSet.Parse stops at the first positional.
-// Unknown tokens stay positional; the SQL text is never rewritten.
+// Unknown tokens stay positional. Exact known flag tokens inside multi-argument
+// SQL are indistinguishable from real flags and are pulled out too; pass "--"
+// to end flag parsing so everything after it stays positional.
 func splitFlags(args, bools, values []string) (flagArgs, rest []string) {
 	match := func(arg string, names []string) (prefix string, inline bool, ok bool) {
 		for _, name := range names {
@@ -391,6 +393,14 @@ func splitFlags(args, bools, values []string) (flagArgs, rest []string) {
 		return "", false, false
 	}
 	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--":
+			rest = append(rest, args[i+1:]...)
+			return flagArgs, rest
+		case "-h", "-help", "--help":
+			flagArgs = append(flagArgs, args[i])
+			continue
+		}
 		if _, _, ok := match(args[i], bools); ok {
 			flagArgs = append(flagArgs, args[i])
 			continue
