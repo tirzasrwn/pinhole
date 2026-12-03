@@ -35,8 +35,10 @@ func TestValueTooLarge(t *testing.T) {
 		want bool
 	}{
 		{"short string", []any{"abc"}, false},
+		{"exact string boundary", []any{"abcdefgh"}, false},
 		{"long string", []any{"abcdefghi"}, true},
 		{"short bytes", []any{[]byte("abc")}, false},
+		{"exact bytes boundary", []any{[]byte("abcdefgh")}, false},
 		{"long bytes", []any{[]byte("abcdefghi")}, true},
 		{"other type", []any{123456789}, false},
 		{"nil value", []any{nil}, false},

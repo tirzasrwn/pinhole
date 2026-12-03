@@ -125,9 +125,7 @@ func NewRedactor(dsn string) *Redactor {
 // Redact replaces every known secret in s with [REDACTED].
 func (r *Redactor) Redact(s string) string {
 	for _, secret := range r.secrets {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[REDACTED]")
-		}
+		s = strings.ReplaceAll(s, secret, "[REDACTED]")
 	}
 	return s
 }
@@ -462,15 +460,15 @@ func (r *Runner) fetch(ctx context.Context, sqlText string, args []any, rowLimit
 		if err != nil {
 			return nil, r.sanitize("scan row", err)
 		}
-		for i := range vals {
-			if i < len(fds) {
-				vals[i] = normalizeValue(vals[i], fds[i].DataTypeOID)
-			}
-		}
 		if valueTooLarge(vals, r.MaxResponseBytes) {
 			res.Truncated = true
 			res.TruncationReason = "response_size"
 			break
+		}
+		for i := range vals {
+			if i < len(fds) {
+				vals[i] = normalizeValue(vals[i], fds[i].DataTypeOID)
+			}
 		}
 		rowJSON, err := json.Marshal(vals)
 		if err != nil {
