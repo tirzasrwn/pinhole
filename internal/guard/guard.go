@@ -44,6 +44,7 @@ var bannedFuncs = map[string]bool{
 	"lo_write": true, "lo_from_bytea": true, "lo_put": true,
 	"pg_read_file": true, "pg_read_binary_file": true,
 	"pg_ls_dir": true, "pg_stat_file": true, "pg_execute_server_program": true,
+	"pg_ls_waldir": true, "pg_ls_logdir": true, "pg_ls_tmpdir": true,
 	"pg_reload_conf": true, "pg_rotate_logfile": true, "pg_switch_wal": true,
 	"pg_create_restore_point": true, "pg_start_backup": true,
 	"pg_stop_backup": true, "pg_promote": true,
@@ -174,10 +175,11 @@ func scan(sql string) (scanResult, error) {
 			}
 		case c == '\'':
 			start := i
+			escape := escapeString(sql, i)
 			i++
 			closed := false
 			for i < len(sql) {
-				if sql[i] == '\\' && i+1 < len(sql) {
+				if escape && sql[i] == '\\' && i+1 < len(sql) {
 					i += 2
 					continue
 				}
@@ -268,6 +270,14 @@ func scan(sql string) (scanResult, error) {
 	}
 	r.cleaned = strings.TrimSpace(sql[:lastContent])
 	return r, nil
+}
+
+// escapeString reports whether the quote at i opens an E'...' string, the only
+// single-quoted form where PostgreSQL honours backslash escapes. Ordinary
+// strings follow standard_conforming_strings=on, i.e. backslash is literal.
+func escapeString(sql string, i int) bool {
+	return i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') &&
+		(i < 2 || !isWordPart(sql[i-2]))
 }
 
 // hasMeaningfulAfter reports whether sql[j:] contains anything other than
