@@ -108,27 +108,28 @@ func sameOrigin(r *http.Request) bool {
 }
 
 type connectionRow struct {
-	FormID    string
-	Name      string
-	Type      string
-	Mode      string
-	Target    string
-	Updated   string
-	UpdatedAt string
-	ModTime   time.Time
-	Corrupt   bool
-	Badge     string
-	URL       string
-	Host      string
-	Port      string
-	PortHint  string
-	User      string
-	Password  string
-	Database  string
-	SSLMode   string
-	TLS       bool
-	Scheme    string
-	APIKey    string
+	FormID      string
+	Name        string
+	Type        string
+	Mode        string
+	Target      string
+	Updated     string
+	UpdatedAt   string
+	ModTime     time.Time
+	Corrupt     bool
+	Badge       string
+	URL         string
+	Host        string
+	Port        string
+	PortHint    string
+	User        string
+	Password    string
+	Database    string
+	SSLMode     string
+	TLS         bool
+	Scheme      string
+	APIKey      string
+	AllowUnsafe bool
 }
 
 type listPage struct {
@@ -186,21 +187,22 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		row := connectionRow{
-			FormID:   "f-" + name,
-			Name:     name,
-			Type:     string(conn.Type),
-			Mode:     string(conn.Mode),
-			URL:      conn.URL,
-			Host:     conn.Host,
-			User:     conn.User,
-			Password: conn.Password,
-			Database: conn.Database,
-			SSLMode:  conn.SSLMode,
-			TLS:      conn.TLS,
-			Scheme:   conn.Scheme,
-			APIKey:   conn.APIKey,
-			PortHint: portHint(conn.Type),
-			Target:   store.Target(conn),
+			FormID:      "f-" + name,
+			Name:        name,
+			Type:        string(conn.Type),
+			Mode:        string(conn.Mode),
+			URL:         conn.URL,
+			Host:        conn.Host,
+			User:        conn.User,
+			Password:    conn.Password,
+			Database:    conn.Database,
+			SSLMode:     conn.SSLMode,
+			TLS:         conn.TLS,
+			Scheme:      conn.Scheme,
+			APIKey:      conn.APIKey,
+			AllowUnsafe: conn.AllowUnsafe,
+			PortHint:    portHint(conn.Type),
+			Target:      store.Target(conn),
 		}
 		if conn.Port > 0 {
 			row.Port = strconv.Itoa(conn.Port)
@@ -261,18 +263,19 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		port = n
 	}
 	conn := store.Connection{
-		Type:     store.Type(strings.TrimSpace(r.PostFormValue("type"))),
-		Mode:     store.Mode(strings.TrimSpace(r.PostFormValue("mode"))),
-		URL:      strings.TrimSpace(r.PostFormValue("url")),
-		Host:     strings.TrimSpace(r.PostFormValue("host")),
-		Port:     port,
-		User:     strings.TrimSpace(r.PostFormValue("user")),
-		Password: r.PostFormValue("password"),
-		Database: strings.TrimSpace(r.PostFormValue("database")),
-		SSLMode:  strings.TrimSpace(r.PostFormValue("sslmode")),
-		TLS:      r.PostFormValue("tls") != "",
-		Scheme:   strings.TrimSpace(r.PostFormValue("scheme")),
-		APIKey:   strings.TrimSpace(r.PostFormValue("api_key")),
+		Type:        store.Type(strings.TrimSpace(r.PostFormValue("type"))),
+		Mode:        store.Mode(strings.TrimSpace(r.PostFormValue("mode"))),
+		URL:         strings.TrimSpace(r.PostFormValue("url")),
+		Host:        strings.TrimSpace(r.PostFormValue("host")),
+		Port:        port,
+		User:        strings.TrimSpace(r.PostFormValue("user")),
+		Password:    r.PostFormValue("password"),
+		Database:    strings.TrimSpace(r.PostFormValue("database")),
+		SSLMode:     strings.TrimSpace(r.PostFormValue("sslmode")),
+		TLS:         r.PostFormValue("tls") != "",
+		Scheme:      strings.TrimSpace(r.PostFormValue("scheme")),
+		APIKey:      strings.TrimSpace(r.PostFormValue("api_key")),
+		AllowUnsafe: r.PostFormValue("allow_unsafe") != "",
 	}
 	if err := store.Validate(conn); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

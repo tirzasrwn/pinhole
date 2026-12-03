@@ -133,6 +133,12 @@ func startEnv(ctx context.Context, image string) (*testEnv, func(), error) {
 			return nil, nil, err
 		}
 	}
+	if err := st.Write("admin_unsafe", store.Connection{
+		Type: store.TypePostgres, URL: adminDSN, AllowUnsafe: true,
+	}); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	return &testEnv{
 		adminDSN:    adminDSN,
 		readonlyDSN: swap("ai_readonly", readonlyPassword),
@@ -175,6 +181,19 @@ func TestStartupRefusesSuperuser(t *testing.T) {
 	_, err := app.Open(context.Background(), store.New(env.storeDir), "admin", nil)
 	if err == nil || !strings.Contains(err.Error(), "superuser") {
 		t.Fatalf("error = %v, want superuser refusal", err)
+	}
+}
+
+func TestUnsafeSuperuserOptIn(t *testing.T) {
+	c := openApp(t, "admin_unsafe", nil)
+	if !c.Unsafe || c.Role != "postgres" {
+		t.Fatalf("unsafe=%v role=%q", c.Unsafe, c.Role)
+	}
+	if err := c.Test(context.Background()); err != nil {
+		t.Fatalf("test: %v", err)
+	}
+	if _, err := c.Query(context.Background(), `INSERT INTO users(email) VALUES ('x@example.test')`, 0); err == nil {
+		t.Fatal("write accepted through the unsafe connection")
 	}
 }
 

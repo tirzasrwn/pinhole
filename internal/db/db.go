@@ -161,6 +161,15 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// CurrentUser returns the connected PostgreSQL role name.
+func CurrentUser(ctx context.Context, pool *pgxpool.Pool) (string, error) {
+	var name string
+	if err := pool.QueryRow(ctx, `SELECT current_user`).Scan(&name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // VerifyReadOnly refuses to start unless the connected role is read-only.
 // This is a startup gate, not the runtime boundary: the read-only transaction
 // remains the enforcement mechanism, and the role's grants are Layer 1.

@@ -21,6 +21,7 @@ type Conn struct {
 	Name    string
 	Type    store.Type
 	Role    string
+	Unsafe  bool
 	Runner  *db.Runner
 	Redis   *redisclient.Client
 	Elastic *elastic.Client
@@ -52,12 +53,23 @@ func Open(ctx context.Context, st *store.Store, name string, log *slog.Logger) (
 		if err != nil {
 			return nil, err
 		}
-		role, err := db.VerifyReadOnly(ctx, pool, red)
-		if err != nil {
-			pool.Close()
-			return nil, red.Sanitize(err)
+		if c.AllowUnsafe {
+			role, err := db.CurrentUser(ctx, pool)
+			if err != nil {
+				pool.Close()
+				return nil, red.Sanitize(err)
+			}
+			out.Role = role
+			out.Unsafe = true
+			log.Warn("unsafe role check skipped", "connection", name, "role", role)
+		} else {
+			role, err := db.VerifyReadOnly(ctx, pool, red)
+			if err != nil {
+				pool.Close()
+				return nil, red.Sanitize(err)
+			}
+			out.Role = role
 		}
-		out.Role = role
 		out.Runner = db.NewRunner(pool, red)
 		out.pool = pool
 	case store.TypeRedis:

@@ -57,18 +57,19 @@ const (
 // individual fields. Password and APIKey are secrets and never rendered by
 // Target.
 type Connection struct {
-	Type     Type   `json:"type"`
-	Mode     Mode   `json:"mode,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Host     string `json:"host,omitempty"`
-	Port     int    `json:"port,omitempty"`
-	User     string `json:"user,omitempty"`
-	Password string `json:"password,omitempty"`
-	Database string `json:"database,omitempty"`
-	SSLMode  string `json:"sslmode,omitempty"`
-	TLS      bool   `json:"tls,omitempty"`
-	Scheme   string `json:"scheme,omitempty"`
-	APIKey   string `json:"api_key,omitempty"`
+	Type        Type   `json:"type"`
+	Mode        Mode   `json:"mode,omitempty"`
+	URL         string `json:"url,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	User        string `json:"user,omitempty"`
+	Password    string `json:"password,omitempty"`
+	Database    string `json:"database,omitempty"`
+	SSLMode     string `json:"sslmode,omitempty"`
+	TLS         bool   `json:"tls,omitempty"`
+	Scheme      string `json:"scheme,omitempty"`
+	APIKey      string `json:"api_key,omitempty"`
+	AllowUnsafe bool   `json:"allow_unsafe,omitempty"`
 }
 
 // Store is one directory of <name>.json connection files.

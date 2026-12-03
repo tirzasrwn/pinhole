@@ -102,6 +102,12 @@ privilege, and no schema or database `CREATE`. `ph` verifies this on every
 command and refuses to run otherwise. Revoke `EXECUTE` from `PUBLIC` on
 dangerous functions where possible.
 
+For local development only, the UI has an **allow unsafe role** checkbox
+(`"allow_unsafe": true` in JSON). It skips the startup role check so a
+`postgres` superuser connection works. The read-only transaction and statement
+filter still apply, but the database role itself can write, so this is **not**
+the same guarantee. Do not use it against production or shared data.
+
 **Redis:** use an ACL user limited to reads, for example
 `ACL SETUSER ai_readonly on >password ~* +@read -@write -@admin -@dangerous`.
 The CLI allowlist rejects `SET`, `DEL`, `FLUSH*`, `EVAL`, `CONFIG`, `MONITOR`

@@ -113,12 +113,13 @@ func TestSaveFieldsMode(t *testing.T) {
 		"name": {"pg"}, "type": {"postgres"}, "mode": {"fields"},
 		"host": {"db.example"}, "port": {"5432"}, "user": {"alice"},
 		"password": {"super-secret"}, "database": {"app"}, "sslmode": {"require"},
+		"allow_unsafe": {"on"},
 	})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	got, err := s.st.Read("pg")
-	if err != nil || got.Mode != store.ModeFields || got.Host != "db.example" || got.Port != 5432 {
+	if err != nil || got.Mode != store.ModeFields || got.Host != "db.example" || got.Port != 5432 || !got.AllowUnsafe {
 		t.Fatalf("read = %+v, %v", got, err)
 	}
 	if raw, err := store.EffectiveURL(got); err != nil || !strings.Contains(raw, "alice") || !strings.Contains(raw, "sslmode=require") {
