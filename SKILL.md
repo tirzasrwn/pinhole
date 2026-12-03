@@ -23,7 +23,8 @@ key.
    functions and Redis admin commands are rejected on purpose.
 4. If no connection exists, ask the human to run `ph ui` and add one (the UI
    accepts a URL/DSN or host/port/user/password fields). Do not create or edit
-   files in `connections/` yourself.
+   files in `connections/` yourself. Files are encrypted at rest; the key lives
+   in `~/.config/ph/key` (or `PH_KEY_FILE`). Never read the key either.
 
 ## Workflow
 

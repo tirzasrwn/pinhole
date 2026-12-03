@@ -28,7 +28,7 @@ func TestOpenDoesNotLeakDSN(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Open(context.Background(), dir, "bad", slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+	_, err := Open(context.Background(), store.New(dir), "bad", slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
 	if err == nil {
 		t.Fatal("bad DSN opened")
 	}
@@ -38,7 +38,7 @@ func TestOpenDoesNotLeakDSN(t *testing.T) {
 }
 
 func TestOpenMissingConnection(t *testing.T) {
-	_, err := Open(context.Background(), filepath.Join(t.TempDir(), "connections"), "missing", slog.Default())
+	_, err := Open(context.Background(), store.New(filepath.Join(t.TempDir(), "connections")), "missing", slog.Default())
 	if err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("error = %v, want missing connection", err)
 	}
@@ -69,7 +69,7 @@ func TestStoreValidationFeedsOpen(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(context.Background(), dir, "api", slog.Default()); err == nil {
+	if _, err := Open(context.Background(), store.New(dir), "api", slog.Default()); err == nil {
 		t.Fatal("unreachable database opened")
 	}
 }
@@ -85,7 +85,7 @@ func TestOpenRedisAndElastic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rc, err := Open(context.Background(), dir, "cache", nil)
+	rc, err := Open(context.Background(), store.New(dir), "cache", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestOpenRedisAndElastic(t *testing.T) {
 	if _, err := rc.Query(context.Background(), "SELECT 1", 1); err == nil {
 		t.Fatal("redis accepted SQL")
 	}
-	ec, err := Open(context.Background(), dir, "search", nil)
+	ec, err := Open(context.Background(), store.New(dir), "search", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestRedisEndToEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open(context.Background(), dir, "cache", nil)
+	c, err := Open(context.Background(), store.New(dir), "cache", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestElasticEndToEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open(context.Background(), dir, "search", nil)
+	c, err := Open(context.Background(), store.New(dir), "search", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -153,7 +153,7 @@ func openApp(t *testing.T, name string, log *slog.Logger) *app.Conn {
 	if log == nil {
 		log = slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
 	}
-	c, err := app.Open(context.Background(), env.storeDir, name, log)
+	c, err := app.Open(context.Background(), store.New(env.storeDir), name, log)
 	if err != nil {
 		t.Fatalf("open %s: %v", name, err)
 	}
@@ -172,14 +172,14 @@ func TestReadonlyConnSucceeds(t *testing.T) {
 }
 
 func TestStartupRefusesSuperuser(t *testing.T) {
-	_, err := app.Open(context.Background(), env.storeDir, "admin", nil)
+	_, err := app.Open(context.Background(), store.New(env.storeDir), "admin", nil)
 	if err == nil || !strings.Contains(err.Error(), "superuser") {
 		t.Fatalf("error = %v, want superuser refusal", err)
 	}
 }
 
 func TestStartupRefusesWriter(t *testing.T) {
-	_, err := app.Open(context.Background(), env.storeDir, "writer", nil)
+	_, err := app.Open(context.Background(), store.New(env.storeDir), "writer", nil)
 	if err == nil || !strings.Contains(err.Error(), "write privilege") {
 		t.Fatalf("error = %v, want write privilege refusal", err)
 	}
@@ -331,7 +331,7 @@ func TestBadDSNDoesNotLeak(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bad.dsn"), []byte("postgres://nobody:"+secret+"@127.0.0.1:1/app"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := app.Open(context.Background(), dir, "bad", nil)
+	_, err := app.Open(context.Background(), store.New(dir), "bad", nil)
 	if err == nil {
 		t.Fatal("bad DSN opened")
 	}

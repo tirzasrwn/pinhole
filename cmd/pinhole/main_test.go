@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,6 +50,31 @@ func TestList(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
 	if out.String() != "api\tpostgres\nworker\tpostgres\n" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+}
+
+func TestListEncryptedStore(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	key := filepath.Join(t.TempDir(), "config", "ph", "key")
+	t.Setenv("PH_CONNECTIONS_DIR", dir)
+	t.Setenv("PH_KEY_FILE", key)
+	st := store.NewWithKey(dir, key)
+	if err := st.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write("api", store.Connection{Type: store.TypePostgres, URL: "postgres://u:p@127.0.0.1:1/db"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "api.json"))
+	if strings.Contains(string(raw), "postgres://") {
+		t.Fatal("connection file is not encrypted")
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"--list"}, &out, &errb, testLog()); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
+	}
+	if out.String() != "api\tpostgres\n" {
 		t.Fatalf("stdout = %q", out.String())
 	}
 }

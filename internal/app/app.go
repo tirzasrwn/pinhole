@@ -32,8 +32,8 @@ type Conn struct {
 // Open reads a stored connection, prepares its engine, and verifies a
 // PostgreSQL role is read-only. Redis/Elasticsearch rely on read-only
 // credentials; the command/endpoint allowlists are convenience layers.
-func Open(ctx context.Context, dir, name string, log *slog.Logger) (*Conn, error) {
-	c, err := store.New(dir).Read(name)
+func Open(ctx context.Context, st *store.Store, name string, log *slog.Logger) (*Conn, error) {
+	c, err := st.Read(name)
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", name, err)
 	}

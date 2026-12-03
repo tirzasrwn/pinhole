@@ -301,6 +301,97 @@ func TestFieldsModeValidation(t *testing.T) {
 	}
 }
 
+func TestEncryptedStoreRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	keyPath := filepath.Join(t.TempDir(), "config", "ph", "key")
+	s := NewWithKey(dir, keyPath)
+	if err := s.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	secret := "super-secret-password"
+	c := Connection{
+		Type: TypePostgres, Mode: ModeFields, Host: "db.example", Port: 5432,
+		User: "alice", Password: secret, Database: "app", SSLMode: "require",
+	}
+	if err := s.Write("api", c); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "api.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{secret, "db.example", "postgres://"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("encrypted file leaked %q: %s", leak, raw)
+		}
+	}
+	if !strings.Contains(string(raw), `"ciphertext"`) {
+		t.Fatalf("file is not an envelope: %s", raw)
+	}
+	got, err := s.Read("api")
+	if err != nil || got.Password != secret || got.Host != "db.example" {
+		t.Fatalf("read = %+v, %v", got, err)
+	}
+
+	ki, err := os.Stat(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ki.Mode().Perm() != 0o600 {
+		t.Fatalf("key mode = %o", ki.Mode().Perm())
+	}
+	kd, err := os.Stat(filepath.Dir(keyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kd.Mode().Perm() != 0o700 {
+		t.Fatalf("key dir mode = %o", kd.Mode().Perm())
+	}
+
+	// Without the key the encrypted file must not decrypt.
+	if _, err := New(dir).Read("api"); err == nil {
+		t.Fatal("plaintext store read an encrypted file")
+	}
+
+	// A different key must fail, not silently return garbage.
+	otherKey := filepath.Join(t.TempDir(), "key")
+	os := NewWithKey(dir, otherKey)
+	if err := os.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Read("api"); err == nil {
+		t.Fatal("wrong key decrypted the file")
+	}
+}
+
+func TestPlaintextStillReadsAndEncryptsOnSave(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plain := Connection{Type: TypeRedis, Mode: ModeURL, URL: "redis://cache:6379/0"}
+	b, _ := json.Marshal(plain)
+	if err := os.WriteFile(filepath.Join(dir, "cache.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "key")
+	s := NewWithKey(dir, keyPath)
+	got, err := s.Read("cache")
+	if err != nil || got.URL != plain.URL {
+		t.Fatalf("plaintext read = %+v, %v", got, err)
+	}
+	if err := s.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write("cache", got); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "cache.json"))
+	if strings.Contains(string(raw), "redis://") {
+		t.Fatalf("save did not encrypt: %s", raw)
+	}
+}
+
 func TestRejectsInvalidNames(t *testing.T) {
 	s := New(filepath.Join(t.TempDir(), "connections"))
 	c := Connection{Type: TypePostgres, URL: "postgres://u@h/db"}

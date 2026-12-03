@@ -6,6 +6,11 @@
 package store
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,15 +73,111 @@ type Connection struct {
 
 // Store is one directory of <name>.json connection files.
 type Store struct {
-	Dir string
+	Dir     string
+	KeyPath string
+
+	key    []byte
+	keyErr error
 }
 
-// New returns a Store. An empty dir selects DefaultDir.
+// New returns a plaintext Store. An empty dir selects DefaultDir.
 func New(dir string) *Store {
 	if dir == "" {
 		dir = DefaultDir
 	}
 	return &Store{Dir: dir}
+}
+
+// NewWithKey returns a Store that encrypts writes when keyPath exists. A
+// missing key file means plaintext mode until EnsureKey creates one.
+func NewWithKey(dir, keyPath string) *Store {
+	s := New(dir)
+	s.KeyPath = keyPath
+	s.key, s.keyErr = loadKey(keyPath)
+	return s
+}
+
+// DefaultKeyPath returns the user-local key file. PH_KEY_FILE overrides it.
+func DefaultKeyPath() string {
+	if p := strings.TrimSpace(os.Getenv("PH_KEY_FILE")); p != "" {
+		return p
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(xdg, "ph", "key")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".config", "ph", "key")
+	}
+	return filepath.Join(".config", "ph", "key")
+}
+
+// EnsureKey loads the key or creates a new 32-byte key with 0600 permissions.
+func (s *Store) EnsureKey() error {
+	if s.KeyPath == "" {
+		s.KeyPath = DefaultKeyPath()
+	}
+	if s.keyErr != nil {
+		return s.keyErr
+	}
+	if s.key != nil {
+		return nil
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return errors.New("generate encryption key")
+	}
+	if err := os.MkdirAll(filepath.Dir(s.KeyPath), 0o700); err != nil {
+		return errors.New("create key directory")
+	}
+	f, err := os.CreateTemp(filepath.Dir(s.KeyPath), ".key-*")
+	if err != nil {
+		return errors.New("create key file")
+	}
+	tmp := f.Name()
+	defer func() {
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return errors.New("secure key file")
+	}
+	if _, err := f.WriteString(hex.EncodeToString(key)); err != nil {
+		_ = f.Close()
+		return errors.New("write key file")
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return errors.New("sync key file")
+	}
+	if err := f.Close(); err != nil {
+		return errors.New("close key file")
+	}
+	if err := os.Rename(tmp, s.KeyPath); err != nil {
+		return errors.New("install key file")
+	}
+	tmp = ""
+	s.key = key
+	return nil
+}
+
+func loadKey(path string) ([]byte, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, errors.New("read encryption key")
+	}
+	key, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("invalid encryption key")
+	}
+	return key, nil
 }
 
 // ValidName reports whether name is safe to use as a connection file name.
@@ -138,8 +239,12 @@ func (s *Store) Read(name string) (Connection, error) {
 	}
 	b, err := os.ReadFile(path)
 	if err == nil {
+		plain, err := s.open(b)
+		if err != nil {
+			return Connection{}, err
+		}
 		var c Connection
-		if err := json.Unmarshal(b, &c); err != nil {
+		if err := json.Unmarshal(plain, &c); err != nil {
 			return Connection{}, fmt.Errorf("invalid connection file %q", name)
 		}
 		c.Mode = modeOf(c)
@@ -164,10 +269,19 @@ func (s *Store) Write(name string, c Connection) error {
 	if err := Validate(c); err != nil {
 		return err
 	}
+	if s.keyErr != nil {
+		return s.keyErr
+	}
 	c.Mode = modeOf(c)
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
+	}
+	if s.key != nil {
+		b, err = seal(s.key, b)
+		if err != nil {
+			return errors.New("encrypt connection")
+		}
 	}
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
@@ -430,6 +544,71 @@ func Target(c Connection) string {
 		return target
 	}
 	return ""
+}
+
+type envelope struct {
+	V          int    `json:"v"`
+	Nonce      string `json:"nonce"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+var envelopeAAD = []byte("ph-connection-v1")
+
+func seal(key, plaintext []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	ct := gcm.Seal(nil, nonce, plaintext, envelopeAAD)
+	return json.Marshal(envelope{
+		V:          1,
+		Nonce:      base64.StdEncoding.EncodeToString(nonce),
+		Ciphertext: base64.StdEncoding.EncodeToString(ct),
+	})
+}
+
+// open decrypts an encrypted envelope, or returns the bytes unchanged when
+// they are a legacy plaintext connection.
+func (s *Store) open(b []byte) ([]byte, error) {
+	var env envelope
+	if err := json.Unmarshal(b, &env); err != nil || env.V != 1 || env.Nonce == "" {
+		return b, nil
+	}
+	if s.keyErr != nil {
+		return nil, s.keyErr
+	}
+	if s.key == nil {
+		return nil, errors.New("connection is encrypted but the key is not available")
+	}
+	nonce, err := base64.StdEncoding.DecodeString(env.Nonce)
+	if err != nil {
+		return nil, errors.New("invalid encrypted connection")
+	}
+	ct, err := base64.StdEncoding.DecodeString(env.Ciphertext)
+	if err != nil {
+		return nil, errors.New("invalid encrypted connection")
+	}
+	block, err := aes.NewCipher(s.key)
+	if err != nil {
+		return nil, errors.New("invalid encryption key")
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, errors.New("invalid encryption key")
+	}
+	plain, err := gcm.Open(nil, nonce, ct, envelopeAAD)
+	if err != nil {
+		return nil, errors.New("cannot decrypt connection (wrong key?)")
+	}
+	return plain, nil
 }
 
 // GitStatus reports whether the store directory is ignored by git.

@@ -94,8 +94,12 @@ func connectionsDir() string {
 	return os.Getenv("PH_CONNECTIONS_DIR")
 }
 
+func connectionStore() *store.Store {
+	return store.NewWithKey(connectionsDir(), store.DefaultKeyPath())
+}
+
 func listConnections(stdout, stderr io.Writer) int {
-	st := store.New(connectionsDir())
+	st := connectionStore()
 	names, err := st.List()
 	if err != nil {
 		return fail(stderr, err)
@@ -300,7 +304,11 @@ func cmdUI(args []string, stderr io.Writer, log *slog.Logger) int {
 	if err := fs.Parse(args); err != nil {
 		return parseCode(err)
 	}
-	s, err := ui.New(connectionsDir(), log)
+	st := connectionStore()
+	if err := st.EnsureKey(); err != nil {
+		return fail(stderr, err)
+	}
+	s, err := ui.New(st, log)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -311,7 +319,7 @@ func cmdUI(args []string, stderr io.Writer, log *slog.Logger) int {
 }
 
 func withConn(name string, stderr io.Writer, log *slog.Logger, fn func(*app.Conn) error) int {
-	c, err := app.Open(context.Background(), connectionsDir(), name, log)
+	c, err := app.Open(context.Background(), connectionStore(), name, log)
 	if err != nil {
 		return fail(stderr, err)
 	}

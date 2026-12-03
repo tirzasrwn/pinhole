@@ -31,16 +31,16 @@ var uiHTML string
 
 // Server edits a connection store over loopback HTTP.
 type Server struct {
-	dir   string
+	st    *store.Store
 	token string
 	tpl   *template.Template
 	log   *slog.Logger
 }
 
-// New builds a server for dir and generates its per-run token.
-func New(dir string, log *slog.Logger) (*Server, error) {
-	if dir == "" {
-		dir = store.DefaultDir
+// New builds a server for st and generates its per-run token.
+func New(st *store.Store, log *slog.Logger) (*Server, error) {
+	if st == nil {
+		st = store.New("")
 	}
 	if log == nil {
 		log = slog.Default()
@@ -53,7 +53,7 @@ func New(dir string, log *slog.Logger) (*Server, error) {
 	if _, err := rand.Read(b[:]); err != nil {
 		return nil, err
 	}
-	return &Server{dir: dir, token: hex.EncodeToString(b[:]), tpl: tpl, log: log}, nil
+	return &Server{st: st, token: hex.EncodeToString(b[:]), tpl: tpl, log: log}, nil
 }
 
 // Handler returns the authenticated HTTP handler.
@@ -117,6 +117,7 @@ type connectionRow struct {
 	UpdatedAt string
 	ModTime   time.Time
 	Corrupt   bool
+	Badge     string
 	URL       string
 	Host      string
 	Port      string
@@ -133,6 +134,7 @@ type connectionRow struct {
 type listPage struct {
 	Token      string
 	StorePath  string
+	KeyPath    string
 	Rows       []connectionRow
 	GitWarn    bool
 	GitRelPath string
@@ -148,19 +150,20 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	st := store.New(s.dir)
+	st := s.st
 	names, err := st.List()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	page := listPage{
-		Token: s.token,
+		Token:   s.token,
+		KeyPath: s.st.KeyPath,
 		New: connectionRow{
 			FormID: "f-new", Type: "postgres", Mode: "url", Scheme: "https", PortHint: "5432",
 		},
 	}
-	if abs, err := filepath.Abs(s.dir); err == nil {
+	if abs, err := filepath.Abs(s.st.Dir); err == nil {
 		page.StorePath = abs
 	}
 	if gs, ok := st.GitStatus(); ok && !gs.Ignored {
@@ -170,6 +173,16 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	for _, name := range names {
 		conn, err := st.Read(name)
 		if err != nil {
+			row := connectionRow{
+				FormID: "f-" + name, Name: name, Type: "postgres", Mode: "url",
+				Badge: "cannot read", PortHint: "5432",
+			}
+			if fi, statErr := os.Stat(mustPath(st, name)); statErr == nil {
+				row.ModTime = fi.ModTime()
+				row.Updated = relTime(fi.ModTime(), time.Now())
+				row.UpdatedAt = fi.ModTime().Format("2006-01-02 15:04")
+			}
+			page.Rows = append(page.Rows, row)
 			continue
 		}
 		row := connectionRow{
@@ -195,7 +208,10 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		if row.Mode == "" {
 			row.Mode = "url"
 		}
-		row.Corrupt = store.Validate(conn) != nil
+		if store.Validate(conn) != nil {
+			row.Corrupt = true
+			row.Badge = "invalid"
+		}
 		if fi, err := os.Stat(mustPath(st, name)); err == nil {
 			row.ModTime = fi.ModTime()
 			row.Updated = relTime(fi.ModTime(), time.Now())
@@ -262,7 +278,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := store.New(s.dir).Write(name, conn); err != nil {
+	if err := s.st.Write(name, conn); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -279,7 +295,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid connection name", http.StatusBadRequest)
 		return
 	}
-	if err := store.New(s.dir).Delete(name); err != nil {
+	if err := s.st.Delete(name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -302,7 +318,7 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, testResponse{Error: "invalid connection name"})
 		return
 	}
-	conn, err := app.Open(r.Context(), s.dir, name, s.log)
+	conn, err := app.Open(r.Context(), s.st, name, s.log)
 	if err != nil {
 		writeJSON(w, http.StatusOK, testResponse{Error: err.Error()})
 		return
@@ -327,7 +343,7 @@ func (s *Server) handleGitignore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	st, ok := store.New(s.dir).GitStatus()
+	st, ok := s.st.GitStatus()
 	if !ok {
 		http.Error(w, "not inside a git repository", http.StatusBadRequest)
 		return

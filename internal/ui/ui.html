@@ -132,7 +132,8 @@
   <p class="storepath" title="Directory the editor reads and writes">{{.StorePath}}</p>
 
   <p class="cred">
-    <span>Live credentials on this page. Files are private (0600), but plaintext.</span>
+    <span>Live credentials on this page. Saved files are encrypted (AES-GCM, 0600).</span>
+    {{if .KeyPath}}<span>Key: <code>{{.KeyPath}}</code>. Back it up; without it saved connections cannot be read.</span>{{end}}
     {{if .GitWarn}}
     <span>This repo does not ignore <code>{{.GitRelPath}}</code>.</span>
     <form method="post" action="/gitignore?t={{.Token}}">
@@ -174,7 +175,7 @@
           </div>
         </td>
         <td class="c-target">
-          {{if .Corrupt}}<span class="badge">invalid</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
+          {{if .Badge}}<span class="badge">{{.Badge}}</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
           <span class="status" aria-live="polite"></span>
         </td>
         <td>{{template "fields" .}}</td>

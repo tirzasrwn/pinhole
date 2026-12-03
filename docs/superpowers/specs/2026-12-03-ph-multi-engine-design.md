@@ -34,6 +34,10 @@ The command/endpoint allowlist is a convenience layer, never the boundary.
 - Legacy `<name>.dsn` is still read as a PostgreSQL connection.
 - New writes use `.json`; a successful write removes the legacy `.dsn`.
 - `0600` files, `0700` directory, atomic writes, same gitignore helper.
+- Files are encrypted with AES-256-GCM when the local key exists. Key path:
+  `$XDG_CONFIG_HOME/ph/key` (fallback `~/.config/ph/key`), `0600`, override
+  `PH_KEY_FILE`. `ph ui` creates it on first run. Plaintext legacy files are
+  read normally and encrypted on the next save.
 - `Target` shows `user@host:port/db` without secrets.
 
 ## CLI
