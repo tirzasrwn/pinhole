@@ -286,3 +286,69 @@ func TestNormalizeAddr(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveDisabledCheckbox(t *testing.T) {
+	s, h := newTestServer(t)
+	form := url.Values{"name": {"pg"}, "type": {"postgres"}, "url": {"postgres://u@h:5432/db"}, "disabled": {"on"}}
+	if rec := postForm(h, "/save?t=testtoken", form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got, err := s.st.Read("pg")
+	if err != nil || !got.Disabled {
+		t.Fatalf("read = %+v, %v: want Disabled=true", got, err)
+	}
+	delete(form, "disabled")
+	if rec := postForm(h, "/save?t=testtoken", form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save status = %d", rec.Code)
+	}
+	if got, err := s.st.Read("pg"); err != nil || got.Disabled {
+		t.Fatalf("read = %+v, %v: want Disabled=false after save without checkbox", got, err)
+	}
+}
+
+func TestClone(t *testing.T) {
+	s, h := newTestServer(t)
+	if err := s.st.Write("api", store.Connection{Type: store.TypePostgres, Host: "db.example", User: "alice",
+		Password: "super-secret", Database: "app", SSLMode: "require", Port: 5432, Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"api"}, "to": {"api-copy"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("clone status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got, err := s.st.Read("api-copy")
+	if err != nil || got.Host != "db.example" || got.Password != "super-secret" || got.SSLMode != "require" || got.Disabled != true {
+		t.Fatalf("clone = %+v, %v", got, err)
+	}
+	if names, _ := s.st.List(); len(names) != 2 {
+		t.Fatalf("names = %v", names)
+	}
+	src, err := s.st.Read("api")
+	if err != nil || src.Password != "super-secret" {
+		t.Fatalf("source changed: %+v, %v", src, err)
+	}
+}
+
+func TestCloneRejectsBadInput(t *testing.T) {
+	s, h := newTestServer(t)
+	if err := s.st.Write("api", store.Connection{Type: store.TypePostgres, URL: "postgres://u@h:5432/db"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"api"}, "to": {"../evil"}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad target status = %d, want 400", rec.Code)
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"api"}, "to": {"api"}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("same name status = %d, want 400", rec.Code)
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"api"}, "to": {"api-copy"}}); rec.Code != http.StatusSeeOther {
+		t.Fatal("first clone to free name should succeed")
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"api"}, "to": {"api-copy"}}); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate target status = %d, want 409", rec.Code)
+	}
+	if rec := postForm(h, "/clone?t=testtoken", url.Values{"name": {"missing"}, "to": {"x"}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing source status = %d, want 400", rec.Code)
+	}
+	if names, _ := s.st.List(); len(names) != 2 {
+		t.Fatalf("store changed: %v", names)
+	}
+}

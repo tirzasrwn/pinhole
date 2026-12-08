@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/delete", s.handleDelete)
 	mux.HandleFunc("/test", s.handleTest)
 	mux.HandleFunc("/gitignore", s.handleGitignore)
+	mux.HandleFunc("/clone", s.handleClone)
 	return s.requireToken(mux)
 }
 
@@ -131,6 +132,7 @@ type connectionRow struct {
 	APIKey      string
 	Insecure    bool
 	AllowUnsafe bool
+	Disabled    bool
 }
 
 type listPage struct {
@@ -203,6 +205,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 			APIKey:      conn.APIKey,
 			Insecure:    conn.Insecure,
 			AllowUnsafe: conn.AllowUnsafe,
+			Disabled:    conn.Disabled,
 			PortHint:    portHint(conn.Type),
 			Target:      store.Target(conn),
 		}
@@ -279,6 +282,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		APIKey:      strings.TrimSpace(r.PostFormValue("api_key")),
 		Insecure:    r.PostFormValue("tls_skip_verify") != "",
 		AllowUnsafe: r.PostFormValue("allow_unsafe") != "",
+		Disabled:    r.PostFormValue("disabled") != "",
 	}
 	if err := store.Validate(conn); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -302,6 +306,37 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.st.Delete(name); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) handleClone(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	to := strings.TrimSpace(r.PostFormValue("to"))
+	if !store.ValidName(name) || !store.ValidName(to) {
+		http.Error(w, "invalid connection name", http.StatusBadRequest)
+		return
+	}
+	if name == to {
+		http.Error(w, "clone target equals source", http.StatusBadRequest)
+		return
+	}
+	conn, err := s.st.Read(name)
+	if err != nil {
+		http.Error(w, "cannot read "+name, http.StatusBadRequest)
+		return
+	}
+	if _, err := s.st.Read(to); err == nil {
+		http.Error(w, to+" already exists", http.StatusConflict)
+		return
+	}
+	if err := s.st.Write(to, conn); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
