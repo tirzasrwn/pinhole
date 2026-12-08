@@ -57,6 +57,25 @@ func TestList(t *testing.T) {
 	}
 }
 
+func TestListSkipsDisabled(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	t.Setenv("PH_CONNECTIONS_DIR", dir)
+	st := store.New(dir)
+	if err := st.Write("api", store.Connection{Type: store.TypePostgres, URL: "postgres://u:p@127.0.0.1:1/db"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write("off", store.Connection{Type: store.TypeRedis, URL: "redis://127.0.0.1:1/0", Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"--list"}, &out, &errb, testLog()); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
+	}
+	if out.String() != "api\tpostgres\n" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+}
+
 func TestListEncryptedStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "connections")
 	key := filepath.Join(t.TempDir(), "config", "ph", "key")

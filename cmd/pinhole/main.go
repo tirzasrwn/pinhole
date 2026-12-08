@@ -115,6 +115,9 @@ func listConnections(stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "ph: warning: skipping %s: %v\n", name, err)
 			continue
 		}
+		if c.Disabled {
+			continue
+		}
 		fmt.Fprintf(stdout, "%s\t%s\n", name, c.Type)
 	}
 	return 0
