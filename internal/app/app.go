@@ -38,6 +38,9 @@ func Open(ctx context.Context, st *store.Store, name string, log *slog.Logger) (
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", name, err)
 	}
+	if c.Disabled {
+		return nil, fmt.Errorf("connection %q is disabled; enable it in ph ui", name)
+	}
 	if log == nil {
 		log = slog.Default()
 	}

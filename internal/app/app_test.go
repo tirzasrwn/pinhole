@@ -44,6 +44,18 @@ func TestOpenMissingConnection(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesDisabled(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	st := store.New(dir)
+	if err := st.Write("off", store.Connection{Type: store.TypeRedis, URL: "redis://127.0.0.1:1/0", Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Open(context.Background(), st, "off", slog.Default())
+	if err == nil || !strings.Contains(err.Error(), `connection "off" is disabled`) {
+		t.Fatalf("error = %v, want disabled refusal", err)
+	}
+}
+
 func TestAuditShape(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
