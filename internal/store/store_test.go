@@ -473,3 +473,23 @@ func TestGitStatusAndAppend(t *testing.T) {
 		t.Fatalf(".gitignore = %q", content)
 	}
 }
+
+func TestDisabledRoundTrip(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "connections")
+	st := New(dir)
+	if err := st.Write("pg", Connection{Type: TypePostgres, URL: "postgres://u:p@127.0.0.1:1/db", Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Read("pg")
+	if err != nil || !got.Disabled {
+		t.Fatalf("read = %+v, %v: want Disabled=true", got, err)
+	}
+	got.Disabled = false
+	if err := st.Write("pg", got); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.Read("pg")
+	if err != nil || got.Disabled {
+		t.Fatalf("read = %+v, %v: want Disabled=false", got, err)
+	}
+}

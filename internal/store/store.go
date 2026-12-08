@@ -71,6 +71,7 @@ type Connection struct {
 	APIKey      string `json:"api_key,omitempty"`
 	Insecure    bool   `json:"tls_skip_verify,omitempty"`
 	AllowUnsafe bool   `json:"allow_unsafe,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
 }
 
 // Store is one directory of <name>.json connection files.
