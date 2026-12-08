@@ -352,3 +352,34 @@ func TestCloneRejectsBadInput(t *testing.T) {
 		t.Fatalf("store changed: %v", names)
 	}
 }
+
+func TestPageShowsDisabledAndClone(t *testing.T) {
+	s, h := newTestServer(t)
+	if err := s.st.Write("prod", store.Connection{Type: store.TypePostgres, URL: "postgres://u@db:5432/app?sslmode=disable", Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.Write("api", store.Connection{Type: store.TypePostgres, URL: "postgres://u@db:5432/other?sslmode=disable"}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?t=testtoken", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.Contains(body, `type="checkbox" name="disabled"`) {
+		t.Fatal("disabled checkbox missing")
+	}
+	if !strings.Contains(body, `name="disabled" checked`) {
+		t.Fatal("prod disabled checkbox not checked")
+	}
+	if !strings.Contains(body, `class="connect is-disabled"`) {
+		t.Fatal("prod row not dimmed")
+	}
+	if !strings.Contains(body, "cloneConn") || !strings.Contains(body, `onclick="cloneConn('prod')"`) {
+		t.Fatal("clone control missing")
+	}
+	if n := strings.Count(body, `name="disabled" checked`); n != 1 {
+		t.Fatalf("checked disabled checkboxes = %d, want 1 (prod only)", n)
+	}
+}

@@ -114,6 +114,11 @@
     padding: 0 .45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { display: inline-block; border-radius: 9999px; font-size: .6rem; letter-spacing: .05em;
     text-transform: uppercase; padding: .12em .5em; background: rgba(210,15,57,.10); color: var(--red); font-weight: 600; }
+  .badge.off { background: rgba(223,142,29,.12); color: var(--yellow); }
+  tr.is-disabled { opacity: .55; }
+  .chkai { display: inline-flex; align-items: center; gap: .2rem; font-family: var(--mono); font-size: .62rem;
+    letter-spacing: .05em; text-transform: uppercase; color: var(--subtext0); cursor: pointer; }
+  .chkai input { margin: 0; accent-color: var(--yellow); }
   .acts { display: flex; gap: .25rem; justify-content: flex-end; flex-wrap: wrap; }
   .iconbtn { min-width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center;
     background: transparent; border: 1px solid var(--surface0); border-radius: 4px; color: var(--subtext1);
@@ -164,7 +169,7 @@
     </thead>
     <tbody>
       {{range .Rows}}
-      <tr class="connect">
+      <tr class="connect{{if .Disabled}} is-disabled{{end}}">
         <td class="c-name">
           <form id="f-{{.Name}}" method="post" action="/save?t={{$.Token}}"></form>
           <input class="cell-name" form="f-{{.Name}}" type="text" name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" spellcheck="false" aria-label="Connection name">
@@ -185,13 +190,17 @@
           </div>
         </td>
         <td class="c-target">
-          {{if .Badge}}<span class="badge">{{.Badge}}</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
+          {{if .Badge}}<span class="badge">{{.Badge}}</span>{{else if .Disabled}}<span class="badge off">disabled</span>{{else}}<span class="target" title="{{.Target}}">{{.Target}}</span>{{end}}
           <span class="status" aria-live="polite"></span>
         </td>
         <td>{{template "fields" .}}</td>
         <td class="c-upd"><span class="target" title="{{.UpdatedAt}}">{{.Updated}}</span></td>
         <td class="c-act">
           <div class="acts">
+            <label class="chkai" title="AI cannot use {{.Name}} while checked">
+              <input form="f-{{.Name}}" type="checkbox" name="disabled" {{if .Disabled}}checked{{end}}>ai off
+            </label>
+            <button class="iconbtn" type="button" onclick="cloneConn('{{.Name}}')" title="Clone {{.Name}}">clone</button>
             <button class="iconbtn" type="button" onclick="testConn('{{.Name}}', this.closest('tr'))" title="Test {{.Name}}">test</button>
             <button class="iconbtn save" form="f-{{.Name}}" type="submit" title="Save {{.Name}}">save</button>
             <button class="iconbtn del" form="f-{{.Name}}" type="submit" formmethod="post" formaction="/delete?t={{$.Token}}" formnovalidate title="Delete {{.Name}}">del</button>
@@ -259,6 +268,17 @@ document.querySelectorAll('.secret').forEach(el => {
   el.addEventListener('focus', () => { el.type = 'text'; });
   el.addEventListener('blur', () => { el.type = 'password'; });
 });
+async function cloneConn(name) {
+  const to = prompt('Clone ' + name + ' as:', name + '-copy');
+  if (to === null) return;
+  const res = await fetch('/clone?t=' + encodeURIComponent(token), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({name, to: to.trim()})
+  });
+  if (res.ok) { location.reload(); return; }
+  alert('clone failed: ' + ((await res.text()).trim() || res.status));
+}
 async function testConn(name, row) {
   const el = row.querySelector('.status');
   el.className = 'status';
