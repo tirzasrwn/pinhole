@@ -60,6 +60,9 @@ query can still load, lock, or exhaust a shared server.
    accepts a URL/DSN or host/port/user/password fields). Do not create or edit
    files in `connections/` yourself. Files are encrypted at rest; the key lives
    in `~/.config/ph/key` (or `PH_KEY_FILE`). Never read the key either.
+5. **Disabled connections are off**: they are omitted from `--list` and every
+   engine command refuses them (`connection "x" is disabled`). The human
+   re-enables them in `ph ui`.
 
 ## Workflow
 

@@ -23,6 +23,11 @@ make build
 Output is JSON by default, so an agent can parse it. Add `--table` for a human
 table.
 
+In the UI, each row has a **clone** button (duplicates the connection,
+including credentials, under a new name) and an **ai off** checkbox: a checked
+(disabled) connection is omitted from `--list` and every command refuses it,
+so agents cannot use it until you uncheck it and save.
+
 ## Commands
 
 ```text
