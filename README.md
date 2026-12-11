@@ -228,3 +228,7 @@ internal/elastic          GET-only Elasticsearch client
 internal/app              open/test/dispatch + audit
 internal/ui               embedded credential editor
 ```
+
+## License
+
+GPL-2.0-only. See [LICENSE](LICENSE).
